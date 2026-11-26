@@ -51,19 +51,26 @@
                     load: Number(m.n_tasks_assigned) || 0
                 }));
             } catch (err) {
-                console.warn("[TimelineEngine] Lỗi tải thành viên từ Supabase, dùng mẫu dự phòng:", err);
-                return [
-                    { id: "MEM_01", name: "Member 01", roles: ["editor"], load: 2 },
-                    { id: "MEM_02", name: "Member 02", roles: ["designer"], load: 10 },
-                    { id: "MEM_05", name: "Member 05", roles: ["designer", "photographer"], load: 4 },
-                    { id: "MEM_15", name: "Member 15", roles: ["editor", "technician"], load: 3 },
-                    { id: "MEM_22", name: "Member 22", roles: ["content_writer"], load: 5 },
-                    { id: "MEM_24", name: "Member 24", roles: ["technician"], load: 2 },
-                    { id: "MEM_29", name: "Member 29", roles: ["content_writer"], load: 4 },
-                    { id: "MEM_40", name: "Member 40", roles: ["designer"], load: 3 },
-                    { id: "MEM_41", name: "Member 41", roles: ["designer"], load: 6 }
-                ];
+                console.warn("[TimelineEngine] Lỗi tải thành viên từ Supabase:", err);
+                return [];
             }
+        }
+
+        normalizeTaskRole(rolesRequired) {
+            const roleMap = {
+                content: "Content", content_writer: "Content", writer: "Content",
+                design: "Design", designer: "Design",
+                photo: "Photo", photographer: "Photo",
+                video: "Edit", edit: "Edit", editor: "Edit",
+                tech: "Tech", technician: "Tech",
+                all: "All"
+            };
+            let rawRoles = (rolesRequired || [])
+                .map(r => String(r).trim())
+                .filter(r => r && !/^(manager|quản lý|quan ly|leader|admin|marketing)$/i.test(r));
+            if (!rawRoles.length) rawRoles = ["Content"];
+            const rawRole = rawRoles[0] || "Content";
+            return roleMap[String(rawRole).trim().toLowerCase()] || String(rawRole).trim();
         }
 
         /**
@@ -514,31 +521,14 @@
             if (!user) throw new Error("Vui lòng đăng nhập để lưu sự kiện.");
             const workspace = await window.ensurePersonalWorkspace(user);
 
-            // 1. Tìm mã Event ID kế tiếp
-            let targetEventId = event.event_id;
-            if (!targetEventId) {
-                const { data: latestEvents } = await client
-                    .from("events")
-                    .select("event_id")
-                    .order("event_id", { ascending: false })
-                    .limit(1);
-
-                let nextNum = 12;
-                if (latestEvents && latestEvents.length) {
-                    const match = latestEvents[0].event_id.match(/\d+/);
-                    if (match) nextNum = parseInt(match[0], 10) + 1;
-                }
-                targetEventId = `EVT_${String(nextNum).padStart(2, "0")}`;
-            }
-
+            // 1. Xác định hoặc tạo sự kiện trên Supabase
+            let targetEventId = event.event_id || null;
             const onAirDates = tasks.map(t => t.on_air ? t.on_air.toISOString().split("T")[0] : null).filter(Boolean);
             const firstOnAir = onAirDates.length ? onAirDates.sort()[0] : new Date(event.event_start).toISOString().split("T")[0];
             const lastOnAir = onAirDates.length ? onAirDates.sort().slice(-1)[0] : new Date(event.event_end).toISOString().split("T")[0];
 
-            // 2. Chèn / cập nhật bảng events
             const eventPayload = {
-                event_id: targetEventId,
-                event_label: event.event_label || `Sự kiện ${targetEventId}`,
+                event_label: event.event_label || "Sự kiện mới",
                 event_category: event.event_category || "event",
                 category_note: event.category_note || event.description || "Lập kế hoạch tự động bởi AI Assistant",
                 n_tasks: tasks.length,
@@ -548,12 +538,40 @@
                 status: event.status || "draft"
             };
 
-            const { error: eventError } = await client
-                .from("events")
-                .upsert(eventPayload, { onConflict: "event_id" });
+            if (!targetEventId) {
+                // Tạo sự kiện mới: không dùng .select() khi INSERT vì trigger sinh EVT_ và RLS RETURNING
+                const { error: createEventError } = await client
+                    .from("events")
+                    .insert({ ...eventPayload, is_completed: false });
+                if (createEventError) {
+                    throw new Error(`Không thể tạo sự kiện mới trên Supabase: ${createEventError.message}`);
+                }
+                const { data: createdEvents, error: fetchEventError } = await client
+                    .from("events")
+                    .select("event_id")
+                    .eq("workspace_id", workspace.workspace_id)
+                    .eq("event_label", eventPayload.event_label)
+                    .order("event_id", { ascending: false })
+                    .limit(1);
+                if (fetchEventError || !createdEvents?.length) {
+                    throw new Error("Đã tạo sự kiện nhưng không lấy được mã sự kiện mới.");
+                }
+                targetEventId = createdEvents[0].event_id;
+            } else {
+                const { error: eventError } = await client
+                    .from("events")
+                    .update({
+                        event_label: eventPayload.event_label,
+                        category_note: eventPayload.category_note,
+                        n_tasks: eventPayload.n_tasks,
+                        first_on_air_date: firstOnAir,
+                        last_on_air_date: lastOnAir
+                    })
+                    .eq("event_id", targetEventId);
 
-            if (eventError) {
-                console.warn("[TimelineEngine] Không thể lưu bảng events (có thể do quyền RLS):", eventError);
+                if (eventError) {
+                    console.warn("[TimelineEngine] Không thể cập nhật thông tin sự kiện (có thể do quyền RLS):", eventError);
+                }
             }
 
             // 3. Tìm số task_no cao nhất hiện có
@@ -570,7 +588,6 @@
 
             // 4. Lưu từng task vào bảng tasks
             const taskInserts = [];
-            const assignmentInserts = [];
             const taskIdByReference = new Map(tasks.map((task, index) => [
                 String(task.id),
                 `T${String(nextTaskNo + index).padStart(3, "0")}`
@@ -590,20 +607,7 @@
                 const deadlineDate = deadlineIso ? deadlineIso.split("T")[0] : onAirDate;
                 const deadlineTime = deadlineIso ? deadlineIso.split("T")[1].slice(0, 8) : onAirTime;
 
-                const roleMap = {
-                    content: "Content", content_writer: "Content", writer: "Content",
-                    design: "Design", designer: "Design",
-                    photo: "Photo", photographer: "Photo",
-                    video: "Edit", edit: "Edit", editor: "Edit",
-                    tech: "Tech", technician: "Tech",
-                    all: "All"
-                };
-                let rawRoles = (t.roles_required || [])
-                    .map(r => String(r).trim())
-                    .filter(r => r && !/^(manager|quản lý|quan ly|leader|admin|marketing)$/i.test(r));
-                if (!rawRoles.length) rawRoles = ["Content"];
-                const rawRole = rawRoles[0] || "Content";
-                const roleName = roleMap[String(rawRole).trim().toLowerCase()] || String(rawRole).trim();
+                const roleName = this.normalizeTaskRole(t.roles_required);
                 let taskType = "Product";
                 const lowerRole = roleName.toLowerCase();
                 if (lowerRole.includes("content")) taskType = "OnPage";
@@ -628,9 +632,41 @@
                     status: "not_started",
                     progress: 0
                 });
+            });
+
+            // 5. Lưu tasks vào Supabase và lấy về các bản ghi thực tế (chứa mã task_id được trigger database sinh)
+            const { data: insertedTasks, error: tasksError } = await client
+                .from("tasks")
+                .insert(taskInserts)
+                .select("task_id, task_no, task_title");
+
+            if (tasksError) {
+                console.error("[TimelineEngine] Lỗi lưu tasks vào Supabase:", tasksError);
+                throw new Error(`Lỗi khi lưu danh sách công việc vào Supabase: ${tasksError.message}`);
+            }
+
+            let dbTasks = insertedTasks;
+            if (!dbTasks || !dbTasks.length) {
+                const { data: fetchedTasks } = await client
+                    .from("tasks")
+                    .select("task_id, task_no, task_title")
+                    .eq("event_id", targetEventId)
+                    .gte("task_no", nextTaskNo)
+                    .order("task_no", { ascending: true });
+                dbTasks = fetchedTasks || [];
+            }
+
+            // 6. Xây dựng danh sách phân công với task_id chuẩn xác từ database
+            const assignmentInserts = [];
+            (dbTasks || []).forEach((dbTask, i) => {
+                const t = tasks.find(item => item.db_task_no === dbTask.task_no) || tasks[i];
+                if (!t) return;
+                t.db_task_id = dbTask.task_id;
+
+                const roleName = this.normalizeTaskRole(t.roles_required);
 
                 assignmentInserts.push({
-                    task_id: taskId,
+                    task_id: dbTask.task_id,
                     role: roleName,
                     member_id: t.assignee || null,
                     assignment_state: t.assignee ? "assigned" : "unassigned",
@@ -638,16 +674,11 @@
                 });
             });
 
-            const { error: tasksError } = await client.from("tasks").insert(taskInserts);
-            if (tasksError) {
-                console.error("[TimelineEngine] Lỗi lưu tasks vào Supabase:", tasksError);
-                throw new Error(`Lỗi khi lưu danh sách công việc vào Supabase: ${tasksError.message}`);
-            }
-
             if (assignmentInserts.length) {
                 const { error: assignError } = await client.from("task_assignments").insert(assignmentInserts);
                 if (assignError) {
-                    console.warn("[TimelineEngine] Lỗi lưu phân công vào Supabase:", assignError);
+                    console.error("[TimelineEngine] Lỗi lưu phân công vào Supabase:", assignError);
+                    throw new Error(`Lỗi khi lưu phân công người phụ trách vào Supabase: ${assignError.message}`);
                 }
             }
 
@@ -656,7 +687,7 @@
                 event_id: targetEventId,
                 event_label: eventPayload.event_label,
                 task_count: tasks.length,
-                tasks: taskInserts
+                tasks: dbTasks?.length ? dbTasks : taskInserts
             };
         }
 

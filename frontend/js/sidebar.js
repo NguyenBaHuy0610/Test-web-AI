@@ -597,24 +597,417 @@ window.renderAppUser = function (user) {
     if (settingsAvatar) settingsAvatar.textContent = getUserInitials(name) || "?";
 };
 
-window.renderChatHistory = function (conversations) {
+/* =========================================
+   CHAT HISTORY STORE & SIDEBAR RENDERER
+========================================= */
+
+const CHAT_HISTORY_LIMIT = 20;
+const inFlightChatSync = new Map();
+let missingChatTableWarned = false;
+
+function toIsoStringIfDate(value) {
+    if (!value) return value ?? null;
+    if (value instanceof Date) {
+        return Number.isNaN(value.getTime()) ? null : value.toISOString();
+    }
+    return value;
+}
+
+function reviveDateValue(value) {
+    if (!value) return value ?? null;
+    if (value instanceof Date) {
+        return Number.isNaN(value.getTime()) ? null : value;
+    }
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? value : parsed;
+}
+
+function serializePlanData(plan) {
+    if (!plan || typeof plan !== "object") return null;
+
+    const event = plan.event && typeof plan.event === "object"
+        ? {
+            ...plan.event,
+            plan_start: toIsoStringIfDate(plan.event.plan_start),
+            event_start: toIsoStringIfDate(plan.event.event_start),
+            event_end: toIsoStringIfDate(plan.event.event_end)
+        }
+        : plan.event;
+
+    const tasks = Array.isArray(plan.tasks)
+        ? plan.tasks.map(t => ({
+            ...t,
+            on_air: toIsoStringIfDate(t.on_air),
+            deadline: toIsoStringIfDate(t.deadline),
+            feedback_due: toIsoStringIfDate(t.feedback_due)
+        }))
+        : [];
+
+    return {
+        ...plan,
+        event,
+        tasks,
+        isSaved: Boolean(plan.isSaved),
+        savedResult: plan.savedResult ? { ...plan.savedResult } : null
+    };
+}
+
+function revivePlanData(plan) {
+    if (!plan || typeof plan !== "object") return null;
+
+    const event = plan.event && typeof plan.event === "object"
+        ? {
+            ...plan.event,
+            plan_start: reviveDateValue(plan.event.plan_start),
+            event_start: reviveDateValue(plan.event.event_start),
+            event_end: reviveDateValue(plan.event.event_end)
+        }
+        : plan.event;
+
+    const tasks = Array.isArray(plan.tasks)
+        ? plan.tasks.map(t => ({
+            ...t,
+            on_air: reviveDateValue(t.on_air),
+            deadline: reviveDateValue(t.deadline),
+            feedback_due: reviveDateValue(t.feedback_due)
+        }))
+        : [];
+
+    return {
+        ...plan,
+        event,
+        tasks,
+        isSaved: Boolean(plan.isSaved),
+        savedResult: plan.savedResult ? { ...plan.savedResult } : null
+    };
+}
+
+function serializeAttachments(attachments) {
+    if (!Array.isArray(attachments)) return [];
+    return attachments
+        .filter(att => att && att.status !== "error")
+        .map(att => ({
+            id: att.id || null,
+            name: att.name || "Tệp đính kèm",
+            size: Number(att.size) || 0,
+            mimeType: att.mimeType || "",
+            ext: att.ext || "",
+            kind: att.kind || "document",
+            extractedText: typeof att.extractedText === "string" ? att.extractedText : "",
+            charCount: Number(att.charCount) || 0,
+            truncated: Boolean(att.truncated),
+            thumbnailUrl: att.thumbnailUrl || null
+        }));
+}
+
+function serializeMessages(messages) {
+    if (!Array.isArray(messages)) return [];
+    return messages.map(m => {
+        const serialized = {
+            role: m?.role || "assistant",
+            content: typeof m?.content === "string" ? m.content : String(m?.content || "")
+        };
+        if (m?.planData) {
+            serialized.planData = serializePlanData(m.planData);
+        }
+        if (Array.isArray(m?.attachments) && m.attachments.length > 0) {
+            const cleanAtts = serializeAttachments(m.attachments);
+            if (cleanAtts.length > 0) {
+                serialized.attachments = cleanAtts;
+            }
+        }
+        return serialized;
+    });
+}
+
+function reviveMessages(messages) {
+    if (!Array.isArray(messages)) return [];
+    return messages.map(m => {
+        const revived = {
+            role: m?.role || "assistant",
+            content: typeof m?.content === "string" ? m.content : String(m?.content || "")
+        };
+        if (m?.planData) {
+            revived.planData = revivePlanData(m.planData);
+        }
+        if (Array.isArray(m?.attachments)) {
+            revived.attachments = m.attachments.map(att => ({ ...att }));
+        }
+        return revived;
+    });
+}
+
+function normalizeStoredConversation(conv) {
+    if (!conv || !conv.id) return null;
+    return {
+        id: String(conv.id),
+        title: conv.title || "Cuộc trò chuyện",
+        updatedAt: conv.updatedAt || conv.updated_at || new Date().toISOString(),
+        activeEventId: conv.activeEventId ?? conv.active_event_id ?? null,
+        messages: serializeMessages(conv.messages)
+    };
+}
+
+function getConversationTimestamp(conv) {
+    const time = new Date(conv?.updatedAt || conv?.updated_at || 0).getTime();
+    return Number.isNaN(time) ? 0 : time;
+}
+
+function sortAndTrimConversations(list) {
+    return list
+        .filter(Boolean)
+        .sort((a, b) => getConversationTimestamp(b) - getConversationTimestamp(a))
+        .slice(0, CHAT_HISTORY_LIMIT);
+}
+
+window.AECPTAiUtils = {
+    isEventFinished(event) {
+        if (!event) return true;
+        if (event.is_completed === true) return true;
+        if (event.status === "completed" || event.status === "finished" || event.status === "cancelled") return true;
+        if (event.last_on_air_date) {
+            const now = new Date();
+            const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+            if (String(event.last_on_air_date).slice(0, 10) < todayLocal) return true;
+        }
+        return false;
+    },
+
+    sanitizeAiRoles(text) {
+        if (typeof text !== "string") return text;
+
+        const forbiddenRoleRegex = /\b(manager|quản lý|quan ly|leader|admin|marketing)\b/gi;
+        const forbiddenSet = new Set(["manager", "quản lý", "quan ly", "leader", "admin", "marketing"]);
+
+        // 1. Chỉ chuẩn hóa cột Vai trò (cột 3) trên các dòng task của bảng Markdown (bắt đầu bằng STT là số)
+        let sanitized = text.replace(/^(\s*\|\s*\d+\s*\|[^|\r\n]+\|)([^|\r\n]+)(\|.*)$/gm, (match, prefix, roleCell, suffix) => {
+            let cleanedRole = roleCell
+                .replace(forbiddenRoleRegex, "")
+                .replace(/,\s*,/g, ",")
+                .replace(/^[\s,]+|[\s,]+$/g, "")
+                .trim();
+            if (!cleanedRole) cleanedRole = "Content";
+            return `${prefix} ${cleanedRole} ${suffix}`;
+        });
+
+        // 2. Chuẩn hóa dạng liệt kê "Vai trò: ..."
+        sanitized = sanitized.replace(/(vai\s*trò\s*[:=]\s*)([^\r\n]+)/gi, (match, prefix, roles) => {
+            let cleaned = roles
+                .replace(forbiddenRoleRegex, "")
+                .replace(/,\s*,/g, ",")
+                .replace(/^[\s,]+|[\s,]+$/g, "")
+                .trim();
+            if (!cleaned) cleaned = "Content";
+            return `${prefix}${cleaned}`;
+        });
+
+        // 3. Chuẩn hóa trong khối timeline_data JSON
+        sanitized = sanitized.replace(/```timeline_data\s*([\s\S]*?)\s*```/gi, (blockMatch, jsonContent) => {
+            try {
+                const data = JSON.parse(jsonContent);
+                if (Array.isArray(data?.tasks)) {
+                    data.tasks.forEach(t => {
+                        if (Array.isArray(t.roles)) {
+                            t.roles = t.roles
+                                .map(r => String(r).trim().toLowerCase())
+                                .filter(r => r && !forbiddenSet.has(r));
+                            if (!t.roles.length) t.roles = ["content"];
+                        }
+                    });
+                    return "```timeline_data\n" + JSON.stringify(data, null, 2) + "\n```";
+                }
+            } catch {}
+            return blockMatch;
+        });
+
+        return sanitized;
+    }
+};
+
+window.ChatHistoryStore = {
+    serializeAttachments,
+    serializePlanData,
+    revivePlanData,
+    serializeMessages,
+    reviveMessages,
+
+    getStorageKey(userId) {
+        return userId ? `mediatask_conversations_${userId}` : "mediatask_conversations";
+    },
+
+    async resolveUserId(explicitUserId) {
+        if (explicitUserId) return explicitUserId;
+        if (window.appUser?.id) return window.appUser.id;
+        if (typeof window.loadAppUser === "function") {
+            const user = await window.loadAppUser();
+            return user?.id || null;
+        }
+        return null;
+    },
+
+    getLocalConversations(userIdOverride) {
+        const userId = userIdOverride || window.appUser?.id || null;
+        const key = this.getStorageKey(userId);
+        let list = [];
+
+        try {
+            const raw = JSON.parse(localStorage.getItem(key) || "[]");
+            if (Array.isArray(raw)) {
+                list = raw.map(normalizeStoredConversation).filter(Boolean);
+            }
+        } catch {}
+
+        return sortAndTrimConversations(list);
+    },
+
+    setLocalConversations(userId, conversations) {
+        const key = this.getStorageKey(userId);
+        try {
+            const normalized = sortAndTrimConversations((conversations || []).map(normalizeStoredConversation));
+            localStorage.setItem(key, JSON.stringify(normalized));
+        } catch (err) {
+            console.warn("Không thể ghi cache lịch sử chat:", err);
+        }
+    },
+
+    async upsertToSupabase(userId, conversation) {
+        const client = window.supabaseClient;
+        if (!client || !userId || !conversation?.id) return false;
+
+        try {
+            const payload = {
+                id: String(conversation.id),
+                user_id: userId,
+                title: conversation.title || "Cuộc trò chuyện",
+                messages: serializeMessages(conversation.messages),
+                active_event_id: conversation.activeEventId ?? null,
+                updated_at: conversation.updatedAt || new Date().toISOString()
+            };
+
+            const { error } = await client
+                .from("ai_conversations")
+                .upsert(payload, { onConflict: "user_id,id" });
+
+            if (error) {
+                console.warn("[ChatHistory] Không thể đồng bộ cuộc trò chuyện lên Supabase:", error.message || error);
+                return false;
+            }
+            return true;
+        } catch (err) {
+            console.warn("[ChatHistory] Lỗi đồng bộ lên Supabase:", err);
+            return false;
+        }
+    },
+
+    async saveConversation(conversation, userIdOverride) {
+        const normalized = normalizeStoredConversation(conversation);
+        if (!normalized) return null;
+
+        const userId = await this.resolveUserId(userIdOverride || conversation?.userId);
+        if (!userId) {
+            this.setLocalConversations(null, [normalized, ...this.getLocalConversations(null).filter(c => c.id !== normalized.id)]);
+            return normalized;
+        }
+
+        const current = this.getLocalConversations(userId).filter(c => c.id !== normalized.id);
+        current.unshift(normalized);
+        this.setLocalConversations(userId, current);
+
+        await this.upsertToSupabase(userId, normalized);
+        return normalized;
+    },
+
+    async syncFromSupabase(userIdOverride) {
+        const userId = await this.resolveUserId(userIdOverride);
+        if (!userId) return this.getLocalConversations(null);
+
+        if (inFlightChatSync.has(userId)) {
+            return inFlightChatSync.get(userId);
+        }
+
+        const task = (async () => {
+            const localList = this.getLocalConversations(userId);
+            const client = window.supabaseClient;
+            if (!client) return localList;
+
+            try {
+                const { data, error } = await client
+                    .from("ai_conversations")
+                    .select("id, user_id, title, messages, active_event_id, updated_at")
+                    .eq("user_id", userId)
+                    .order("updated_at", { ascending: false })
+                    .limit(CHAT_HISTORY_LIMIT);
+
+                if (error) {
+                    console.warn("[ChatHistory] Không thể tải ai_conversations từ Supabase:", error.message || error);
+                    return localList;
+                }
+
+                const remoteList = (data || []).map(row => normalizeStoredConversation({
+                    id: row.id,
+                    title: row.title,
+                    updatedAt: row.updated_at,
+                    activeEventId: row.active_event_id,
+                    messages: row.messages
+                })).filter(Boolean);
+
+                const mergedById = new Map();
+                remoteList.forEach(item => mergedById.set(item.id, item));
+
+                const pendingUploads = [];
+                localList.forEach(localItem => {
+                    const remoteItem = mergedById.get(localItem.id);
+                    if (!remoteItem || getConversationTimestamp(localItem) > getConversationTimestamp(remoteItem)) {
+                        mergedById.set(localItem.id, localItem);
+                        pendingUploads.push(localItem);
+                    }
+                });
+
+                const merged = sortAndTrimConversations(Array.from(mergedById.values()));
+                this.setLocalConversations(userId, merged);
+
+                if (pendingUploads.length) {
+                    Promise.allSettled(pendingUploads.map(conv => this.upsertToSupabase(userId, conv))).catch(() => {});
+                }
+
+                return merged;
+            } catch (err) {
+                console.warn("[ChatHistory] Lỗi đồng bộ lịch sử chat:", err);
+                return localList;
+            } finally {
+                inFlightChatSync.delete(userId);
+            }
+        })();
+
+        inFlightChatSync.set(userId, task);
+        return task;
+    }
+};
+
+window.renderSidebarChatHistory = function (userIdOverride) {
     const section = document.getElementById("chatHistorySection");
     const list = document.getElementById("chatHistoryList");
     if (!section || !list) return;
 
-    const savedConversations = Array.isArray(conversations) ? conversations : [];
+    const userId = userIdOverride || window.appUser?.id || null;
+    const conversations = window.ChatHistoryStore.getLocalConversations(userId);
+
     list.innerHTML = "";
-    section.hidden = !savedConversations.length;
-    if (!savedConversations.length) return;
+    section.hidden = !conversations?.length;
+    if (!conversations?.length) return;
 
     const currentPage = location.pathname.split("/").pop().replace(".html", "");
-    savedConversations.forEach(conversation => {
+    conversations.forEach(conversation => {
         if (!conversation?.id || !conversation.title) return;
 
         const item = document.createElement("a");
         item.className = "chat-history-item";
         item.href = `dashboard.html?conv=${encodeURIComponent(conversation.id)}`;
+        if (window._activeConversationId && window._activeConversationId === conversation.id) {
+            item.classList.add("active");
+        }
         item.dataset.id = conversation.id;
+        item.style.cursor = "pointer";
 
         const icon = document.createElement("i");
         icon.setAttribute("data-lucide", "message-square");
@@ -636,64 +1029,17 @@ window.renderChatHistory = function (conversations) {
     if (window.lucide) window.lucide.createIcons();
 };
 
+window.renderChatHistory = window.renderSidebarChatHistory;
+
 window.loadChatHistory = async function (userIdOverride) {
-    try {
-        const userId = userIdOverride || window.appUser?.id || (await window.loadAppUser?.())?.id || null;
-        let conversations = [];
-
-        // 1. Đọc từ cache localStorage theo user_id hoặc key chung
-        if (userId) {
-            try {
-                conversations = JSON.parse(localStorage.getItem(`mediatask_conversations_${userId}`) || "[]");
-            } catch {
-                conversations = [];
-            }
-        }
-        if (!conversations.length) {
-            try {
-                conversations = JSON.parse(localStorage.getItem("mediatask_conversations") || "[]");
-            } catch {
-                conversations = [];
-            }
-        }
-
-        // 2. Nếu có kết nối Supabase, đồng bộ thêm từ bảng ai_conversations
-        if (window.supabaseClient && userId) {
-            try {
-                const { data, error } = await window.supabaseClient
-                    .from("ai_conversations")
-                    .select("id, title, updated_at")
-                    .eq("user_id", userId)
-                    .order("updated_at", { ascending: false })
-                    .limit(20);
-                if (!error && Array.isArray(data) && data.length) {
-                    const localIds = new Set(conversations.map(c => c.id));
-                    data.forEach(remote => {
-                        if (!localIds.has(remote.id)) {
-                            conversations.push({
-                                id: remote.id,
-                                title: remote.title || "Cuộc trò chuyện",
-                                updatedAt: remote.updated_at
-                            });
-                        }
-                    });
-                    if (userId) {
-                        try {
-                            localStorage.setItem(`mediatask_conversations_${userId}`, JSON.stringify(conversations.slice(0, 20)));
-                        } catch {
-                            // ignore quota error
-                        }
-                    }
-                }
-            } catch (syncErr) {
-                console.warn("[sidebar] Không thể đồng bộ ai_conversations từ Supabase:", syncErr);
-            }
-        }
-
-        window.renderChatHistory(conversations);
-    } catch (error) {
-        console.error("Không thể tải lịch sử trò chuyện:", error);
+    const userId = userIdOverride || window.appUser?.id || null;
+    window.renderSidebarChatHistory(userId);
+    if (userId) {
+        const synced = await window.ChatHistoryStore.syncFromSupabase(userId);
+        window.renderSidebarChatHistory(userId);
+        return synced;
     }
+    return window.ChatHistoryStore.getLocalConversations(null);
 };
 
 function initializeAceChatbot(container, user) {
@@ -1073,15 +1419,31 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (window.lucide) window.lucide.createIcons();
         const user = await window.loadAppUser();
         if (user) {
-            initializeAceChatbot(container, user);
             window.renderAppUser(user);
+            window.renderSidebarChatHistory(user.id);
+
+            // Đồng bộ lịch sử trò chuyện từ Supabase và cập nhật lại sidebar
+            window.ChatHistoryStore?.syncFromSupabase(user.id).then(() => {
+                window.renderSidebarChatHistory(user.id);
+            }).catch(syncErr => {
+                console.warn("[sidebar] Lỗi đồng bộ chat history:", syncErr);
+            });
+
+            initializeAceChatbot(container, user);
+
             try {
                 await window.ensurePersonalWorkspace(user);
             } catch (workspaceError) {
-                console.error("Không thể tải workspace cá nhân:", workspaceError);
+                console.warn("Không thể tải workspace cá nhân:", workspaceError);
             }
-            await initializeAppNotificationCenter(user, container);
-            await window.loadChatHistory(user.id);
+
+            try {
+                await initializeAppNotificationCenter(user, container);
+            } catch (notifError) {
+                console.warn("Không thể khởi tạo trung tâm thông báo:", notifError);
+            }
+        } else {
+            window.renderSidebarChatHistory(null);
         }
 
         container.querySelector(".setting-button")?.addEventListener("click", () => {

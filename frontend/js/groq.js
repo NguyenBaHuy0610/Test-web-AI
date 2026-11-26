@@ -51,6 +51,25 @@
         return [text, ...attNotes].filter(Boolean).join("\n\n");
     }
 
+    function isEventFinished(event) {
+        if (window.AECPTAiUtils?.isEventFinished) {
+            return window.AECPTAiUtils.isEventFinished(event);
+        }
+        if (!event) return true;
+        if (event.is_completed === true) return true;
+        if (event.status === "completed" || event.status === "finished" || event.status === "cancelled") return true;
+        if (event.last_on_air_date) {
+            const now = new Date();
+            const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+            if (String(event.last_on_air_date).slice(0, 10) < todayLocal) return true;
+        }
+        return false;
+    }
+
+    function sanitizeAiRoles(text) {
+        return window.AECPTAiUtils?.sanitizeAiRoles ? window.AECPTAiUtils.sanitizeAiRoles(text) : text;
+    }
+
     class GroqService {
         constructor() {
             this.apiKey = localStorage.getItem(STORAGE_KEY) || DEFAULT_API_KEY;
@@ -162,7 +181,7 @@
             const events = await this.getEventsList();
             if (!events.length) return null;
 
-            const availableEvents = events.filter(event => event.is_completed !== true);
+            const availableEvents = events.filter(event => !isEventFinished(event));
             if (!availableEvents.length) {
                 this.setActiveEventId(null, user?.id);
                 return null;
@@ -171,7 +190,17 @@
             const activeEventIds = new Set(availableEvents.map(e => String(e.event_id)));
             const client = window.supabaseClient;
 
-            // 1. Nếu tài khoản có member_id, tìm sự kiện đang diễn ra mà member có phân công
+            // 1. Ưu tiên sự kiện đang chọn đã lưu cho tài khoản này (hoặc Trưởng nhóm vừa chọn/tạo)
+            const savedId = this.getActiveEventId(user?.id);
+            if (savedId && activeEventIds.has(String(savedId))) {
+                const found = availableEvents.find(e => e.event_id === savedId);
+                if (found) {
+                    this.setActiveEventId(found.event_id, user?.id);
+                    return found;
+                }
+            }
+
+            // 2. Nếu tài khoản có member_id, tìm sự kiện đang diễn ra mà member có phân công
             const memberId = user?.memberId;
             if (memberId && client) {
                 try {
@@ -206,16 +235,6 @@
                 }
             }
 
-            // 2. Kiểm tra sự kiện đang chọn đã lưu cho tài khoản này (hoặc Trưởng nhóm vừa chọn/tạo)
-            const savedId = this.getActiveEventId(user?.id);
-            if (savedId && activeEventIds.has(String(savedId))) {
-                const found = availableEvents.find(e => e.event_id === savedId);
-                if (found) {
-                    this.setActiveEventId(found.event_id, user?.id);
-                    return found;
-                }
-            }
-
             // 3. Fallback: Lấy sự kiện chưa hoàn thành gần nhất
             const selected = availableEvents[availableEvents.length - 1] || null;
             if (selected) {
@@ -243,7 +262,7 @@
                         .eq("event_id", targetEventId)
                         .maybeSingle();
 
-                    if (error || !data || data.is_completed === true) {
+                    if (error || !data || isEventFinished(data)) {
                         return null;
                     }
                     const userWsId = window.appUser?.workspaceId;
@@ -255,7 +274,7 @@
                     event = await this.getOrDetectOngoingEvent();
                 }
 
-                if (!event || event.is_completed === true) return null;
+                if (!event || isEventFinished(event)) return null;
 
                 const { data: tasks, error: tasksError } = await client
                     .from("tasks")
@@ -354,7 +373,7 @@
             }
 
             const { event, contextText } = eventContextData;
-            this.setActiveEventId(event.event_id);
+            this.setActiveEventId(event.event_id, window.appUser?.id);
 
             const validAttachments = Array.isArray(attachments)
                 ? attachments.filter(att => att && att.status !== "error")
@@ -560,7 +579,7 @@
                         localStorage.setItem(WORKING_MODEL_KEY, model);
                     }
                     return {
-                        reply: replyText,
+                        reply: sanitizeAiRoles(replyText),
                         model,
                         event
                     };

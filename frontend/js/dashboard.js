@@ -150,7 +150,7 @@ async function saveCurrentConversation() {
         || firstUserEntry?.attachments?.[0]?.name
         || "Cuộc trò chuyện";
     const title = firstUserMsg.length > 28 ? firstUserMsg.slice(0, 28) + "…" : firstUserMsg;
-    const activeEventId = window.GroqService?.getActiveEventId?.() || null;
+    const activeEventId = state.activeEvent?.event_id || window.GroqService?.getActiveEventId?.() || null;
 
     window._activeConversationId = state.conversationId;
 
@@ -217,6 +217,26 @@ async function openConversation(id) {
         state.conversationId = conversation.id;
         window._activeConversationId = conversation.id;
         state.messages = revivedMessages;
+
+        if (conversation.activeEventId && window.supabaseClient) {
+            try {
+                const { data: convEvent } = await window.supabaseClient
+                    .from("events")
+                    .select("*")
+                    .eq("event_id", conversation.activeEventId)
+                    .maybeSingle();
+                if (convEvent) {
+                    state.activeEvent = convEvent;
+                    if (!window.AECPTAiUtils?.isEventFinished?.(convEvent)) {
+                        window.GroqService?.setActiveEventId?.(convEvent.event_id, userId);
+                    }
+                    updateEventCardUI(convEvent);
+                    renderActiveEventSelect(convEvent);
+                }
+            } catch (evErr) {
+                console.warn("Không thể tải sự kiện của cuộc trò chuyện:", evErr);
+            }
+        }
 
         const latestUnsavedPlanMsg = [...revivedMessages].reverse().find(m => m.planData && !m.planData.isSaved);
         state.pendingTimelinePlan = latestUnsavedPlanMsg ? latestUnsavedPlanMsg.planData : null;
@@ -678,7 +698,7 @@ async function sendMessage(message) {
             // Ưu tiên 2: Fallback sang Google Gemini Flash khi Groq gặp lỗi / hết quota / không có key
             if (window.GeminiService) {
                 try {
-                    const geminiResult = await window.GeminiService.sendMessage(content, historyBeforeCurrent, targetEventId);
+                    const geminiResult = await window.GeminiService.sendMessage(content, historyBeforeCurrent, targetEventId, attachmentsToSend);
                     result = {
                         reply: (geminiResult.reply || "") + "\n\n> 💡 *(Phản hồi được tạo tự động bởi Google Gemini Flash dự phòng do Groq AI bận hoặc hết hạn ngạch/token)*",
                         event: geminiResult.event || null,
@@ -1334,11 +1354,15 @@ async function completeActiveEvent() {
     button.textContent = "Đang cập nhật...";
 
     try {
+        const updatePayload = { is_completed: true };
+        if (event.status === "active") {
+            updatePayload.status = "finished";
+        }
         const { data, error } = await window.supabaseClient
             .from("events")
-            .update({ is_completed: true })
+            .update(updatePayload)
             .eq("event_id", event.event_id)
-            .select("event_id, is_completed")
+            .select("event_id, is_completed, status")
             .maybeSingle();
 
         if (error) throw error;
@@ -1347,18 +1371,36 @@ async function completeActiveEvent() {
         }
 
         event.is_completed = true;
+        if (data.status) event.status = data.status;
         const cachedEvents = await window.GroqService.getEventsList();
         const cachedEvent = cachedEvents.find(item => item.event_id === event.event_id);
-        if (cachedEvent) cachedEvent.is_completed = true;
+        if (cachedEvent) {
+            cachedEvent.is_completed = true;
+            if (data.status) cachedEvent.status = data.status;
+        }
 
-        window.GroqService.setActiveEventId(null);
-        await initializeEventSelector();
+        // Preserve the active event for the ongoing chat. Update UI to reflect completion status.
+        updateEventCardUI(event);
+        renderActiveEventSelect(event);
     } catch (error) {
         console.error("Không thể hoàn tất sự kiện:", error);
         button.disabled = false;
         button.textContent = "Hoàn tất sự kiện";
         window.alert(`Không thể hoàn tất sự kiện: ${error.message}`);
     }
+}
+
+function renderActiveEventSelect(activeEvent) {
+    if (!DOM.activeEventSelect) return;
+    if (!activeEvent) {
+        DOM.activeEventSelect.innerHTML = '<option value="">Không có sự kiện đang diễn ra</option>';
+        DOM.activeEventSelect.disabled = true;
+        return;
+    }
+
+    const suffix = window.AECPTAiUtils?.isEventFinished?.(activeEvent) ? "Đã hoàn tất" : "Đang tham gia";
+    DOM.activeEventSelect.innerHTML = `<option value="${escapeHTML(activeEvent.event_id)}" selected>${escapeHTML(activeEvent.event_label)} - ${escapeHTML(activeEvent.category_note ? activeEvent.category_note.slice(0, 35) + "…" : (activeEvent.event_category || activeEvent.event_id))} (${suffix})</option>`;
+    DOM.activeEventSelect.disabled = true;
 }
 
 async function initializeEventSelector() {
@@ -1375,16 +1417,7 @@ async function initializeEventSelector() {
             if (DOM.noEventCard) DOM.noEventCard.style.display = "";
         }
 
-        if (DOM.activeEventSelect) {
-            if (!activeEvent) {
-                DOM.activeEventSelect.innerHTML = '<option value="">Không có sự kiện đang diễn ra</option>';
-                DOM.activeEventSelect.disabled = true;
-                return;
-            }
-
-            DOM.activeEventSelect.innerHTML = `<option value="${activeEvent.event_id}" selected>${escapeHTML(activeEvent.event_label)} - ${escapeHTML(activeEvent.category_note ? activeEvent.category_note.slice(0, 35) + "…" : (activeEvent.event_category || activeEvent.event_id))} (Đang tham gia)</option>`;
-            DOM.activeEventSelect.disabled = true;
-        }
+        renderActiveEventSelect(activeEvent);
     } catch (err) {
         console.error("Lỗi khởi tạo sự kiện:", err);
     }

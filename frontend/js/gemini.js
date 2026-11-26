@@ -24,6 +24,25 @@
         "gemini-flash-latest"
     ];
 
+    function isEventFinished(event) {
+        if (window.AECPTAiUtils?.isEventFinished) {
+            return window.AECPTAiUtils.isEventFinished(event);
+        }
+        if (!event) return true;
+        if (event.is_completed === true) return true;
+        if (event.status === "completed" || event.status === "finished" || event.status === "cancelled") return true;
+        if (event.last_on_air_date) {
+            const now = new Date();
+            const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+            if (String(event.last_on_air_date).slice(0, 10) < todayLocal) return true;
+        }
+        return false;
+    }
+
+    function sanitizeAiRoles(text) {
+        return window.AECPTAiUtils?.sanitizeAiRoles ? window.AECPTAiUtils.sanitizeAiRoles(text) : text;
+    }
+
     class GeminiService {
         constructor() {
             this.apiKey = localStorage.getItem(STORAGE_KEY) || DEFAULT_API_KEY;
@@ -64,16 +83,21 @@
             return null;
         }
 
-        getActiveEventId() {
-            return this.activeEventId || localStorage.getItem(ACTIVE_EVENT_KEY) || null;
+        getActiveEventId(userId) {
+            const uid = userId || window.appUser?.id;
+            const userKey = uid ? `mediatask_active_event_id_${uid}` : null;
+            return (userKey && localStorage.getItem(userKey)) || this.activeEventId || localStorage.getItem(ACTIVE_EVENT_KEY) || null;
         }
 
-        setActiveEventId(eventId) {
+        setActiveEventId(eventId, userId) {
+            const uid = userId || window.appUser?.id;
             this.activeEventId = eventId ? String(eventId).trim() : null;
             if (this.activeEventId) {
                 localStorage.setItem(ACTIVE_EVENT_KEY, this.activeEventId);
+                if (uid) localStorage.setItem(`mediatask_active_event_id_${uid}`, this.activeEventId);
             } else {
                 localStorage.removeItem(ACTIVE_EVENT_KEY);
+                if (uid) localStorage.removeItem(`mediatask_active_event_id_${uid}`);
             }
         }
 
@@ -89,10 +113,17 @@
                     return this.eventsCache;
                 }
 
-                const { data, error } = await client
+                let query = client
                     .from("events")
-                    .select("event_id, event_label, event_category, category_note, n_tasks, first_on_air_date, last_on_air_date, is_completed, status")
+                    .select("event_id, event_label, event_category, category_note, n_tasks, first_on_air_date, last_on_air_date, is_completed, status, workspace_id")
                     .order("event_id", { ascending: true });
+
+                const wsId = window.appUser?.workspaceId;
+                if (wsId) {
+                    query = query.eq("workspace_id", wsId);
+                }
+
+                const { data, error } = await query;
 
                 if (error) {
                     console.error("[Gemini] Lỗi tải danh sách sự kiện:", error);
@@ -110,53 +141,76 @@
         /**
          * Ưu tiên sự kiện active trong workspace, sau đó dùng lựa chọn lưu cục bộ.
          */
-        async getOrDetectOngoingEvent() {
+        async getOrDetectOngoingEvent(currentUser) {
+            const user = currentUser || window.appUser;
             const events = await this.getEventsList();
             if (!events.length) return null;
 
-            const availableEvents = events.filter(event => event.is_completed !== true);
+            const availableEvents = events.filter(event => !isEventFinished(event));
+            if (!availableEvents.length) {
+                this.setActiveEventId(null, user?.id);
+                return null;
+            }
+
+            const activeEventIds = new Set(availableEvents.map(e => String(e.event_id)));
+
+            // 1. Ưu tiên sự kiện đang được chọn/lưu của user
+            const savedId = this.getActiveEventId(user?.id);
+            if (savedId && activeEventIds.has(String(savedId))) {
+                const found = availableEvents.find(e => e.event_id === savedId);
+                if (found) {
+                    this.setActiveEventId(found.event_id, user?.id);
+                    return found;
+                }
+            }
+
+            // 2. Tìm sự kiện active
             const activeEvent = availableEvents.find(event => event.status === "active");
             if (activeEvent) {
-                this.setActiveEventId(activeEvent.event_id);
+                this.setActiveEventId(activeEvent.event_id, user?.id);
                 return activeEvent;
             }
 
-            const savedId = this.getActiveEventId();
-            if (savedId) {
-                const found = availableEvents.find(e => e.event_id === savedId);
-                if (found) return found;
-            }
-
-            const today = new Date().toISOString().split("T")[0];
-            const activeByDate = availableEvents.find(e => {
-                if (!e.first_on_air_date || !e.last_on_air_date) return false;
-                return today >= e.first_on_air_date && today <= e.last_on_air_date;
-            });
-
-            const selected = activeByDate ||
-                availableEvents.find(e => e.event_id === "EVT_10") ||
-                availableEvents[availableEvents.length - 1] ||
-                null;
+            // 3. Fallback: Lấy sự kiện chưa hoàn thành gần nhất
+            const selected = availableEvents[availableEvents.length - 1] || null;
             if (selected) {
-                this.setActiveEventId(selected.event_id);
+                this.setActiveEventId(selected.event_id, user?.id);
             } else {
-                this.setActiveEventId(null);
+                this.setActiveEventId(null, user?.id);
             }
             return selected;
         }
 
         /**
          * Lấy ngữ cảnh CHỈ CỦA DUY NHẤT 1 SỰ KIỆN ĐANG DIỄN RA từ Supabase
-         * Tuyệt đối không lấy dữ liệu các sự kiện khác.
+         * Tuyệt đối không lấy dữ liệu các sự kiện khác hoặc đã hoàn thành.
          */
         async getSingleEventContext(targetEventId) {
             try {
                 const client = window.supabaseClient;
                 if (!client) return null;
 
-                const events = await this.getEventsList();
-                const event = events.find(e => e.event_id === targetEventId) || await this.getOrDetectOngoingEvent();
-                if (!event) return null;
+                let event = null;
+                if (targetEventId) {
+                    const { data, error } = await client
+                        .from("events")
+                        .select("*")
+                        .eq("event_id", targetEventId)
+                        .maybeSingle();
+
+                    if (error || !data || isEventFinished(data)) {
+                        return null;
+                    }
+                    const userWsId = window.appUser?.workspaceId;
+                    if (userWsId && data.workspace_id && data.workspace_id !== userWsId) {
+                        return null;
+                    }
+                    event = data;
+                } else {
+                    event = await this.getOrDetectOngoingEvent();
+                }
+
+                if (!event || isEventFinished(event)) return null;
 
                 const eventId = event.event_id;
 
@@ -269,7 +323,7 @@
         /**
          * Gửi tin nhắn đến Gemini Flash với chế độ cách ly 1 sự kiện và chống bịa đặt tuyệt đối
          */
-        async sendMessage(promptText, chatHistory = [], forcedEventId = null) {
+        async sendMessage(promptText, chatHistory = [], forcedEventId = null, attachments = []) {
             const key = this.getApiKey();
             if (!key) {
                 throw new Error("Chưa có API Key. Vui lòng kiểm tra lại cấu hình.");
@@ -283,7 +337,7 @@
             }
 
             const { event, contextText } = eventContextData;
-            this.setActiveEventId(event.event_id);
+            this.setActiveEventId(event.event_id, window.appUser?.id);
 
             // SYSTEM INSTRUCTION NGHIÊM NGẶT - CHỐNG BỊA ĐẶT THÔNG TIN & HỖ TRỢ LẬP TIMELINE
             const systemInstruction = 
@@ -376,10 +430,20 @@
                 });
             });
 
-            // Tin nhắn hiện tại của người dùng
+            // Tin nhắn hiện tại của người dùng (kèm tệp đính kèm dạng text nếu có)
+            const validAttachments = Array.isArray(attachments)
+                ? attachments.filter(att => att && att.status !== "error")
+                : [];
+            let userTextPayload = (promptText || "").trim();
+            const docNotes = validAttachments
+                .filter(att => att.kind !== "image" && att.extractedText)
+                .map(att => `[Tệp đính kèm: ${att.name}]\n${String(att.extractedText).slice(0, 20000)}`);
+            if (docNotes.length > 0) {
+                userTextPayload = [userTextPayload, ...docNotes].filter(Boolean).join("\n\n");
+            }
             contents.push({
                 role: "user",
-                parts: [{ text: promptText }]
+                parts: [{ text: userTextPayload || promptText }]
             });
 
             // Hạ temperature xuống 0.1 để triệt tiêu tính bịa đặt (hallucination) và đảm bảo tính chính xác factual
@@ -434,7 +498,7 @@
 
                     this.currentModel = model;
                     return {
-                        reply: replyText,
+                        reply: sanitizeAiRoles(replyText),
                         model,
                         event
                     };
@@ -449,27 +513,34 @@
             throw lastError || new Error("Không thể kết nối đến Gemini Flash API. Tất cả model hiện đang bận.");
         }
 
-        // Quản lý lưu lịch sử chat vào localStorage
-        getSavedConversations() {
+        // Quản lý lưu lịch sử chat đồng bộ theo tài khoản (ChatHistoryStore + fallback theo userId)
+        getSavedConversations(userIdOverride) {
+            const userId = userIdOverride || window.appUser?.id || null;
+            if (window.ChatHistoryStore) {
+                return window.ChatHistoryStore.getLocalConversations(userId);
+            }
+            if (!userId) return [];
             try {
-                return JSON.parse(localStorage.getItem(CONVERSATIONS_KEY) || "[]");
+                return JSON.parse(localStorage.getItem(`${CONVERSATIONS_KEY}_${userId}`) || "[]");
             } catch {
                 return [];
             }
         }
 
-        saveConversation(conversation) {
+        async saveConversation(conversation, userIdOverride) {
+            if (window.ChatHistoryStore) {
+                return window.ChatHistoryStore.saveConversation(conversation, userIdOverride);
+            }
+            const userId = userIdOverride || window.appUser?.id || null;
+            if (!userId || !conversation?.id) return null;
             try {
-                const list = this.getSavedConversations();
-                const existingIndex = list.findIndex(c => c.id === conversation.id);
-                if (existingIndex >= 0) {
-                    list[existingIndex] = conversation;
-                } else {
-                    list.unshift(conversation);
-                }
-                localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(list.slice(0, 10)));
+                const list = this.getSavedConversations(userId).filter(c => c.id !== conversation.id);
+                list.unshift(conversation);
+                localStorage.setItem(`${CONVERSATIONS_KEY}_${userId}`, JSON.stringify(list.slice(0, 20)));
+                return conversation;
             } catch (err) {
                 console.warn("[Gemini] Không lưu được lịch sử chat:", err);
+                return null;
             }
         }
     }
