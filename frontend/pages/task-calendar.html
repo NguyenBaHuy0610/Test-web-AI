@@ -205,12 +205,10 @@
                 </label>
             </div>
 
-            <label class="calendar-filter-field" for="calendarEventFilter">
-                <span>Sự kiện</span>
-                <select id="calendarEventFilter">
-                    <option value="">Tất cả sự kiện</option>
-                </select>
-            </label>
+            <div class="calendar-filter-field calendar-current-event">
+                <span>Sự kiện đang diễn ra</span>
+                <strong class="calendar-current-event-value" id="calendarCurrentEvent">Đang tải...</strong>
+            </div>
 
         </section>
 
@@ -738,58 +736,7 @@
 
                 </section>
 
-
-                <!-- TIẾN ĐỘ -->
-
-                <section class="calendar-detail-section">
-
-                    <div class="detail-progress-header">
-
-                        <h4>Tiến độ công việc</h4>
-
-                        <strong id="calendarDetailProgress">—</strong>
-
-                    </div>
-
-                    <div class="detail-progress-track">
-
-                        <div class="detail-progress-fill"
-                             id="calendarDetailProgressBar">
-                        </div>
-
-                    </div>
-
-                </section>
-
-
-                <!-- GHI CHÚ -->
-
-                <section class="calendar-detail-section">
-
-                    <h4>Ghi chú sự kiện</h4>
-
-                    <p id="calendarDetailNote">
-                        <!-- Chỉ hiển thị khi có dữ liệu phù hợp -->
-                    </p>
-
-                </section>
-
-
                 <section class="calendar-detail-section task-comments-section" id="calendarTaskCommentsSection"></section>
-
-
-                <!-- THÔNG BÁO QUYỀN -->
-
-                <div class="detail-permission-note">
-
-                    <i data-lucide="lock"></i>
-
-                    <span>
-                        Thông tin nhóm và lịch thực hiện là thông tin
-                        được giao cho bạn.
-                    </span>
-
-                </div>
 
             </div>
 
@@ -824,13 +771,13 @@
      SCRIPTS
 =================================== -->
 
+<script src="../js/sidebar.js"></script>
+
 <!-- Supabase SDK -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <!-- Supabase Client -->
 <script src="../js/supabase.js"></script>
-
-<script src="../js/sidebar.js?v=2.3"></script>
 
 <!-- Facebook-style Comments -->
 <script src="../js/task-comments.js"></script>

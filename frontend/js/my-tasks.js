@@ -7,6 +7,9 @@ const PAGE_SIZE = 5;
 
 const state = {
     db: window.supabaseClient || null,
+    currentUser: null,
+    currentUserId: null,
+    accountRole: "",
     memberId: null,
     tasks: [],
     allTasks: [],
@@ -14,12 +17,20 @@ const state = {
     filteredTasks: [],
     selectedTask: null,
     detailHistory: [],
+    commentRequestId: 0,
+    commentRows: [],
+    selectedCommentMentions: [],
     status: "all",
     overdueOnly: false,
     isTeamLeader: false,
+    workspaceId: null,
+    workspaceMemberIds: new Set(),
+    workspaceMentionUsers: new Map(),
+    workspaceDepartments: new Map(),
     keyword: "",
     group: "",
-    page: 1
+    page: 1,
+    deadlineWindowDays: 3
 };
 
 const el = {
@@ -33,12 +44,11 @@ const el = {
     detailContent: document.getElementById("taskDetailContent"),
     progressModal: document.getElementById("updateProgressModal"),
     progressForm: document.getElementById("updateProgressForm"),
-    upcomingAlert: document.getElementById("upcomingTaskAlert"),
-    upcomingAlertSummary: document.getElementById("upcomingTaskAlertSummary"),
-    upcomingAlertList: document.getElementById("upcomingTaskAlertList"),
     teamUpcomingAlert: document.getElementById("teamUpcomingTaskAlert"),
     teamUpcomingAlertCount: document.getElementById("teamUpcomingTaskAlertCount"),
-    teamUpcomingAlertList: document.getElementById("teamUpcomingTaskAlertList")
+    teamUpcomingAlertList: document.getElementById("teamUpcomingTaskAlertList"),
+    teamUpcomingDays: document.getElementById("teamUpcomingTaskDays"),
+    teamUpcomingDaysLabel: document.getElementById("teamUpcomingTaskDaysLabel")
 };
 
 function escapeHTML(value = "") {
@@ -51,17 +61,41 @@ function escapeHTML(value = "") {
     })[char]);
 }
 
+function escapeRegExp(value) {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function normalizeMentionDepartment(value) {
+    const rawValue = String(value || "").trim();
+    const normalized = rawValue
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[\s-]+/g, "_");
+    const labels = {
+        edit: "Edit",
+        editor: "Edit",
+        video_editor: "Edit",
+        design: "Design",
+        designer: "Design",
+        content: "Content",
+        content_writer: "Content",
+        content_creator: "Content",
+        tech: "Tech",
+        technician: "Tech",
+        technical: "Tech",
+        photo: "Photo",
+        photographer: "Photo",
+        photography: "Photo"
+    };
+    return labels[normalized] || rawValue;
+}
+
 function refreshIcons() {
     if (window.lucide) window.lucide.createIcons();
 }
 
 function formatRoleLabel(role = "") {
-    const raw = String(role || "").trim().toLowerCase();
-    if (raw.includes("edit") || raw.includes("video")) return "Edit";
-    if (raw.includes("design")) return "Design";
-    if (raw.includes("content") || raw.includes("writer")) return "Content";
-    if (raw.includes("tech")) return "Tech";
-    if (raw.includes("photo")) return "Photo";
     return String(role)
         .replace(/[_-]+/g, " ")
         .replace(/\b\w/g, character => character.toUpperCase());
@@ -89,7 +123,7 @@ function getOverdueDays(task, now = new Date()) {
     return Math.max(1, Math.ceil((now - deadline) / 86400000));
 }
 
-function getUpcomingDays(task, now = new Date()) {
+function getUpcomingDays(task, now = new Date(), windowDays = state.deadlineWindowDays) {
     if (task.status === "completed" || task.overallStatus === "completed" ||
         task.isCancelled || !task.deadline) return null;
 
@@ -103,7 +137,7 @@ function getUpcomingDays(task, now = new Date()) {
             due.getUTCDate() !== day) return null;
         const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
         const daysUntil = Math.floor((dueDate - today) / 86400000);
-        return daysUntil >= 0 && daysUntil <= 3 ? daysUntil : null;
+        return daysUntil >= 0 && daysUntil <= windowDays ? daysUntil : null;
     }
 
     const deadline = new Date(deadlineValue);
@@ -111,45 +145,7 @@ function getUpcomingDays(task, now = new Date()) {
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const dueDay = new Date(deadline.getFullYear(), deadline.getMonth(), deadline.getDate());
     const daysUntil = Math.floor((dueDay - today) / 86400000);
-    return daysUntil >= 0 && daysUntil <= 3 ? daysUntil : null;
-}
-
-function renderUpcomingTaskAlert() {
-    if (!el.upcomingAlert || !el.upcomingAlertList || !el.upcomingAlertSummary) return;
-
-    const upcomingTasks = state.tasks
-        .map(task => ({ task, daysUntil: getUpcomingDays(task) }))
-        .filter(item => item.daysUntil !== null)
-        .sort((a, b) => a.daysUntil - b.daysUntil ||
-            new Date(a.task.deadline) - new Date(b.task.deadline));
-
-    el.upcomingAlert.hidden = !state.isTeamLeader || upcomingTasks.length === 0;
-    if (!state.isTeamLeader || !upcomingTasks.length) return;
-
-    el.upcomingAlertSummary.textContent =
-        `Có ${upcomingTasks.length} công việc đến hạn trong 3 ngày tới (tính cả hôm nay).`;
-    el.upcomingAlertList.innerHTML = upcomingTasks.map(({ task, daysUntil }) => {
-        const dueLabel = daysUntil === 0
-            ? "Đến hạn hôm nay"
-            : daysUntil === 1
-                ? "Đến hạn ngày mai"
-                : `Còn ${daysUntil} ngày`;
-        return `
-            <button type="button" class="upcoming-task-alert-item"
-                    data-open-task="${escapeHTML(task.id)}">
-                <span class="upcoming-task-alert-info">
-                    <strong>${escapeHTML(task.title || "Chưa có tiêu đề")}</strong>
-                    <small>${escapeHTML(task.group || "Chưa phân nhóm")}</small>
-                </span>
-                <span class="upcoming-task-alert-deadline">
-                    <strong>${dueLabel}</strong>
-                    <small>${escapeHTML(formatDate(task.deadline))}</small>
-                </span>
-            </button>
-        `;
-    }).join("");
-
-    refreshIcons();
+    return daysUntil >= 0 && daysUntil <= windowDays ? daysUntil : null;
 }
 
 function renderTeamUpcomingTaskAlert() {
@@ -158,27 +154,25 @@ function renderTeamUpcomingTaskAlert() {
     el.teamUpcomingAlert.hidden = !state.isTeamLeader && !state.memberId;
     if (!state.isTeamLeader && !state.memberId) return;
 
-    const tasksForAccount = state.isTeamLeader
-        ? state.allTasks
-        : state.tasks;
-    const upcomingTasks = tasksForAccount
+    const upcomingTasks = state.tasks
         .filter(task => !task.isCancelled &&
-            task.assignments.some(assignment => state.isTeamLeader
-                ? assignment.member_id
-                : String(assignment.member_id) === String(state.memberId)))
+            task.assignments.some(assignment =>
+                String(assignment.member_id) === String(state.memberId)))
         .map(task => ({
             task,
             daysUntil: getUpcomingDays({
                 ...task,
-                status: state.isTeamLeader
-                    ? task.overallStatus || task.status
-                    : task.status
+                status: task.status
             })
         }))
         .filter(item => item.daysUntil !== null)
         .sort((a, b) => a.daysUntil - b.daysUntil ||
             new Date(a.task.deadline) - new Date(b.task.deadline));
 
+    if (el.teamUpcomingDays) el.teamUpcomingDays.value = String(state.deadlineWindowDays);
+    if (el.teamUpcomingDaysLabel) {
+        el.teamUpcomingDaysLabel.textContent = String(state.deadlineWindowDays);
+    }
     el.teamUpcomingAlertCount.textContent = String(upcomingTasks.length);
     if (!upcomingTasks.length) {
         el.teamUpcomingAlertList.innerHTML =
@@ -187,10 +181,8 @@ function renderTeamUpcomingTaskAlert() {
     }
 
     el.teamUpcomingAlertList.innerHTML = upcomingTasks.map(({ task }) => {
-        const assignmentsForAccount = state.isTeamLeader
-            ? task.assignments
-            : task.assignments.filter(assignment =>
-                String(assignment.member_id) === String(state.memberId));
+        const assignmentsForAccount = task.assignments.filter(assignment =>
+            String(assignment.member_id) === String(state.memberId));
         const groups = [...new Set(assignmentsForAccount
             .map(assignment => assignment.role)
             .filter(Boolean)
@@ -209,9 +201,7 @@ function renderTeamUpcomingTaskAlert() {
                 </span>
                 <span class="team-deadline-task-due">
                     <strong>${escapeHTML(formatDate(task.deadline))}</strong>
-                    <small>${escapeHTML(statusLabel(state.isTeamLeader
-                        ? task.overallStatus || task.status
-                        : task.status))}</small>
+                    <small>${escapeHTML(statusLabel(task.status))}</small>
                 </span>
             </button>
         `;
@@ -220,7 +210,7 @@ function renderTeamUpcomingTaskAlert() {
     refreshIcons();
 }
 
-function normalizeTask(task, assignments, attachments) {
+function normalizeTask(task, assignments, attachments, event = null) {
     const ownAssignments = assignments.filter(assignment =>
         String(assignment.member_id) === String(state.memberId)
     );
@@ -248,13 +238,15 @@ function normalizeTask(task, assignments, attachments) {
 
     return {
         id: task.task_id,
+        workspaceId: task.workspace_id,
         taskNo: task.task_no,
         eventId: task.event_id,
+        eventLabel: event?.event_label || task.event_id || "",
+        eventType: event?.event_category || "",
         submissionLabel: task.submission_label || "",
         title: task.task_title || task.submission_label || task.task_id,
         group: roles.map(formatRoleLabel).join(", "),
         groupRoles: roles,
-        assigner: "",
         deadline,
         createdAt: "",
         priority: "",
@@ -362,37 +354,58 @@ async function loadMyTasks() {
     `;
 
     try {
+        const { data: sessionData, error: sessionError } = await state.db.auth.getSession();
+        if (sessionError) throw sessionError;
+        const user = sessionData.session?.user || null;
+        state.currentUser = user;
+        state.currentUserId = user?.id || null;
+
         const configuredMemberId =
             window.MY_TASKS_CONFIG?.memberId ||
             window.TASK_LIST_CONFIG?.memberId;
 
-        if (configuredMemberId) {
-            state.memberId = String(configuredMemberId);
-        } else {
-            const { data, error } = await state.db.auth.getSession();
-            if (error) throw error;
+        const membershipQuery = user
+            ? state.db.from("team_members")
+                .select("member_id, account_role, workspace_id")
+                .eq("user_id", user.id)
+                .maybeSingle()
+            : configuredMemberId
+                ? state.db.from("team_members")
+                    .select("member_id, account_role, workspace_id")
+                    .eq("member_id", configuredMemberId)
+                    .maybeSingle()
+                : Promise.resolve({ data: null, error: null });
+        const { data: membership, error: membershipError } = await membershipQuery;
+        if (membershipError) throw membershipError;
 
-            const user = data.session?.user;
-            if (!user) {
-                state.memberId = null;
-            } else {
-                const { data: membership, error: membershipError } = await state.db
-                    .from("team_members")
-                    .select("member_id, account_role")
-                    .eq("user_id", user.id)
-                    .maybeSingle();
-
-                if (membershipError) throw membershipError;
-
-                const accountRole = String(membership?.account_role || user.app_metadata?.role || "")
-                    .trim()
-                    .toLocaleLowerCase("vi");
-                state.isTeamLeader = ["leader", "team_leader", "trưởng nhóm"].includes(accountRole);
-                state.memberId = membership?.member_id ||
-                    user.user_metadata?.member_id ||
-                    user.app_metadata?.member_id ||
-                    null;
-            }
+        state.accountRole = String(membership?.account_role || user?.app_metadata?.role || "")
+            .trim()
+            .toLocaleLowerCase("vi");
+        state.isTeamLeader = ["leader", "team_leader", "trưởng nhóm"].includes(state.accountRole);
+        state.workspaceId = membership?.workspace_id ||
+            user?.app_metadata?.workspace_id ||
+            null;
+        state.memberId = configuredMemberId
+            ? String(configuredMemberId)
+            : membership?.member_id ||
+                user?.user_metadata?.member_id ||
+                user?.app_metadata?.member_id ||
+                null;
+        if (state.workspaceId) {
+            const { data: workspaceMembers, error: workspaceMembersError } = await state.db
+                .from("team_members")
+                .select("member_id, user_id, account_role")
+                .eq("workspace_id", state.workspaceId);
+            if (workspaceMembersError) throw workspaceMembersError;
+            state.workspaceMemberIds = new Set((workspaceMembers || [])
+                .filter(member => member.member_id != null)
+                .map(member => String(member.member_id)));
+            state.workspaceMentionUsers = new Map((workspaceMembers || [])
+                .filter(member => member.member_id != null && member.user_id != null)
+                .map(member => [String(member.member_id), {
+                    id: member.user_id,
+                    role: member.account_role || "member"
+                }]));
         }
 
         if (!state.memberId && !state.isTeamLeader) {
@@ -411,10 +424,10 @@ async function loadMyTasks() {
                 .select("task_id, role, assignment_state, member_id, is_done"),
             state.db
                 .from("events")
-                .select("event_id, is_completed"),
+                .select("event_id, event_label, event_category, is_completed"),
             state.db
                 .from("members")
-                .select("member_id, member_label, email")
+                .select("member_id, member_label, email, member_roles(role)")
         ]);
 
         if (assignmentsResult.error) throw assignmentsResult.error;
@@ -425,12 +438,32 @@ async function loadMyTasks() {
             String(member.member_id),
             { name: member.member_label || String(member.member_id), email: member.email || "" }
         ]));
+        state.workspaceDepartments = new Map();
+        (membersResult.data || []).forEach(member => {
+            const memberId = String(member.member_id || "");
+            if (!state.workspaceMemberIds.has(memberId)) return;
+            const roles = Array.isArray(member.member_roles) ? member.member_roles : [];
+            roles.forEach(memberRole => {
+                const department = normalizeMentionDepartment(memberRole.role);
+                if (!department) return;
+                const key = department.toLocaleLowerCase("vi");
+                const currentDepartment = state.workspaceDepartments.get(key) || {
+                    name: department,
+                    memberIds: new Set()
+                };
+                currentDepartment.memberIds.add(memberId);
+                state.workspaceDepartments.set(key, currentDepartment);
+            });
+        });
 
         const activeEventIds = new Set(
             (eventsResult.data || [])
                 .filter(event => event.is_completed !== true)
                 .map(event => String(event.event_id))
         );
+        const eventsById = new Map((eventsResult.data || []).map(event => [
+            String(event.event_id), event
+        ]));
 
         const assignmentsByTask = new Map();
         (assignmentsResult.data || []).forEach(assignment => {
@@ -458,7 +491,7 @@ async function loadMyTasks() {
         const { data: tasks, error: tasksError } = await state.db
             .from("tasks")
             .select(`
-                task_id, task_no, event_id, task_title, task_type,
+                task_id, workspace_id, task_no, event_id, task_title, task_type,
                 submission_label, description, on_air_date, on_air_time,
                 on_air_at, package_deadline_date, package_deadline_time,
                 package_deadline_at, posted_on_main_page, post_method,
@@ -504,7 +537,8 @@ async function loadMyTasks() {
         state.allTasks = activeEventTasks.map(task => normalizeTask(
                 task,
                 assignmentsByTask.get(task.task_id) || [],
-                attachmentsByTask.get(task.task_id) || []
+                attachmentsByTask.get(task.task_id) || [],
+                eventsById.get(String(task.event_id))
             ));
         resolveTaskDependencies(state.allTasks);
         state.tasks = state.allTasks.filter(task => !task.isCancelled && taskIds.some(taskId =>
@@ -569,7 +603,6 @@ function updateStatistics(summary) {
     const overdueCount = state.tasks.filter(task => getOverdueDays(task) > 0).length;
     document.getElementById("overdueTasksCount").textContent = overdueCount;
     document.getElementById("overdueTasksTabCount").textContent = overdueCount;
-    renderUpcomingTaskAlert();
     renderTeamUpcomingTaskAlert();
 }
 
@@ -610,8 +643,7 @@ function applyFilters() {
         const matchesKeyword =
             !keyword ||
             task.title.toLocaleLowerCase("vi").includes(keyword) ||
-            task.group.toLocaleLowerCase("vi").includes(keyword) ||
-            task.assigner.toLocaleLowerCase("vi").includes(keyword);
+            task.group.toLocaleLowerCase("vi").includes(keyword);
 
         const matchesStatus =
             state.status === "all" ||
@@ -631,26 +663,6 @@ function applyFilters() {
                matchesStatus &&
                matchesOverdue &&
                matchesGroup;
-    });
-
-    const sortVal = document.getElementById("taskSort")?.value || "deadline_asc";
-    state.filteredTasks.sort((a, b) => {
-        if (sortVal === "deadline_asc") {
-            return (a.deadlineDate ? new Date(a.deadlineDate).getTime() : Infinity) -
-                   (b.deadlineDate ? new Date(b.deadlineDate).getTime() : Infinity);
-        }
-        if (sortVal === "deadline_desc") {
-            return (b.deadlineDate ? new Date(b.deadlineDate).getTime() : -Infinity) -
-                   (a.deadlineDate ? new Date(a.deadlineDate).getTime() : -Infinity);
-        }
-        if (sortVal === "title_asc") {
-            return (a.title || "").localeCompare(b.title || "");
-        }
-        if (sortVal === "priority_desc") {
-            const pMap = { high: 3, urgent: 3, medium: 2, normal: 2, low: 1 };
-            return (pMap[b.priority] || 0) - (pMap[a.priority] || 0);
-        }
-        return 0;
     });
 
     const totalPages = Math.max(
@@ -683,7 +695,7 @@ function renderTaskTable() {
     if (!pageTasks.length) {
         el.tableBody.innerHTML = `
             <tr>
-                <td colspan="7" class="table-message">
+            <td colspan="7" class="table-message">
                     Không có công việc phù hợp.
                 </td>
             </tr>
@@ -704,7 +716,10 @@ function renderTaskTable() {
                     </span>
                 </td>
 
-                <td>${escapeHTML(task.assigner || "—")}</td>
+                <td class="event-type-cell" title="${escapeHTML([task.eventLabel, task.eventType].filter(Boolean).join(" · "))}">
+                    <strong>${escapeHTML(task.eventLabel || "—")}</strong>
+                    ${task.eventType ? `<small>${escapeHTML(task.eventType)}</small>` : ""}
+                </td>
 
                 <td>
                     <span class="deadline-cell">
@@ -799,6 +814,44 @@ function openTaskDetail(taskId, navigation = "root") {
     state.selectedTask = task;
     renderTaskDetail(task);
     openModal(el.detailModal);
+    refreshTaskAttachments(task).catch(error => {
+        console.error("Không thể tải sản phẩm của công việc:", error);
+        if (state.selectedTask !== task) return;
+        const productList = document.getElementById("submissionLinkSaved");
+        if (productList) {
+            productList.innerHTML = '<p class="attachment-empty">Không thể tải sản phẩm. Vui lòng thử lại.</p>';
+        }
+    });
+}
+
+async function refreshTaskAttachments(task) {
+    const { data, error } = await state.db
+        .from("task_attachments")
+        .select("attachment_id, task_id, file_name, file_url, file_type, file_size, uploaded_by, created_at")
+        .eq("task_id", task.id)
+        .order("created_at", { ascending: false });
+
+    if (error) throw error;
+
+    const visibleAttachments = data || [];
+    const visibleUrls = new Set(visibleAttachments.map(attachment =>
+        `${attachment.uploaded_by}:${attachment.file_url}`
+    ));
+    const pendingAttachments = (task.attachments || []).filter(attachment =>
+        !attachment.attachment_id &&
+        !visibleUrls.has(`${attachment.uploaded_by}:${attachment.file_url}`)
+    );
+    task.attachments = [...pendingAttachments, ...visibleAttachments];
+
+    if (state.selectedTask !== task) return;
+    const hasAssignment = task.assignments.some(assignment =>
+        String(assignment.member_id) === String(state.memberId)
+    );
+    const productList = document.getElementById("submissionLinkSaved");
+    if (productList) {
+        productList.innerHTML = renderSavedAttachments(task.attachments, hasAssignment);
+        refreshIcons();
+    }
 }
 
 function goBackToPreviousTask() {
@@ -816,7 +869,8 @@ function renderSavedAttachments(attachments, canDelete = true) {
             const item = safeUrl
                 ? `<a class="attachment-item" href="${escapeHTML(safeUrl)}" target="_blank" rel="noopener noreferrer">${content}</a>`
                 : `<div class="attachment-item">${content}</div>`;
-            const deleteButton = canDelete && String(attachment.uploaded_by) === String(state.memberId)
+            const deleteButton = canDelete && attachment.attachment_id &&
+                String(attachment.uploaded_by) === String(state.memberId)
                 ? `<button type="button" class="attachment-delete" data-delete-attachment="${escapeHTML(attachment.attachment_id)}" aria-label="Xóa ${escapeHTML(attachment.file_name || "link bài làm")}">Xóa</button>`
                 : "";
 
@@ -830,6 +884,7 @@ function renderSavedAttachments(attachments, canDelete = true) {
 ========================================== */
 
 function renderTaskDetail(task) {
+    state.selectedCommentMentions = [];
     const hasAssignment = task.assignments.some(assignment =>
         String(assignment.member_id) === String(state.memberId)
     );
@@ -904,10 +959,7 @@ function renderTaskDetail(task) {
 
         <section class="detail-section">
             <h3>Mô tả công việc</h3>
-
-            <p class="detail-description">
-                ${escapeHTML(task.description || "Chưa có mô tả.")}
-            </p>
+            <p class="detail-description">${escapeHTML(task.description || "Chưa có mô tả.")}</p>
         </section>
 
         <section class="detail-section">
@@ -946,9 +998,7 @@ function renderTaskDetail(task) {
         </section>
         <section class="detail-section">
             <h3>Vai trò được phân công</h3>
-            <p class="detail-description">
-                ${escapeHTML(roles.join(", ") || "Chưa có vai trò")}
-            </p>
+            <p class="detail-description">${escapeHTML(roles.join(", ") || "Chưa có vai trò")}</p>
         </section>
 
         ${hasAssignment ? `<section class="detail-section submission-section">
@@ -967,23 +1017,28 @@ function renderTaskDetail(task) {
                 </div>
                 <p class="submission-link-message" id="submissionLinkMessage"
                    role="status" aria-live="polite"></p>
-                <p class="submission-link-hint">Link được lưu trong danh sách tệp đính kèm của công việc; hệ thống không tải tệp lên.</p>
             </form>
         </section>` : ""}
-
         <section class="detail-section task-comments-section" id="myTaskCommentsSection"></section>
     `;
 
     const statusInput = document.getElementById("taskStatusInput");
-    if (statusInput) statusInput.value = detailStatus;
+    if (statusInput) {
+        statusInput.value = detailStatus;
+        const completedOption = statusInput.querySelector('option[value="completed"]');
+        if (completedOption) completedOption.hidden = !state.isTeamLeader;
+    }
     document.getElementById("progressTaskTitle").textContent = task.title;
     document.getElementById("progressTaskGroup").textContent = task.group || "—";
 
     document.getElementById("startTaskBtn").hidden =
         !hasAssignment || task.status !== "not_started";
 
-    document.getElementById("completeTaskBtn").hidden =
-        !hasAssignment || task.status === "completed";
+    const completeTaskButton = document.getElementById("completeTaskBtn");
+    completeTaskButton.hidden =
+        !state.isTeamLeader || !hasAssignment || task.overallStatus === "completed";
+    document.querySelector(".detail-footer-row")
+        .classList.toggle("single-action", completeTaskButton.hidden);
     document.querySelector(".task-detail-footer").hidden = !hasAssignment;
 
     refreshIcons();
@@ -1064,7 +1119,7 @@ async function saveTaskSubmissionLink(event) {
     message.classList.remove("is-error", "is-success");
 
     try {
-        const { data, error } = await state.db
+        const { error } = await state.db
             .from("task_attachments")
             .insert({
                 task_id: task.id,
@@ -1072,13 +1127,20 @@ async function saveTaskSubmissionLink(event) {
                 file_url: submissionLink,
                 file_type: "text/uri-list",
                 uploaded_by: state.memberId
-            })
-            .select("attachment_id, task_id, file_name, file_url, file_type, file_size, uploaded_by, created_at")
-            .single();
+            });
 
         if (error) throw error;
-        if (!data) throw new Error("Supabase không trả về thông tin link vừa lưu.");
 
+        const data = {
+            attachment_id: null,
+            task_id: task.id,
+            file_name: fileName,
+            file_url: submissionLink,
+            file_type: "text/uri-list",
+            file_size: null,
+            uploaded_by: state.memberId,
+            created_at: new Date().toISOString()
+        };
         task.attachments = [data, ...(task.attachments || [])];
         document.getElementById("submissionLinkSaved").innerHTML =
             renderSavedAttachments(task.attachments);
@@ -1202,6 +1264,10 @@ async function submitProgress(event) {
 
 async function markTaskComplete() {
     if (!state.selectedTask) return;
+    if (!state.isTeamLeader) {
+        alert("Chỉ trưởng nhóm mới có thể đánh dấu công việc hoàn thành.");
+        return;
+    }
 
     const button = document.getElementById("completeTaskBtn");
 
@@ -1249,15 +1315,21 @@ async function updateTaskStatus(status) {
         throw new Error("Không xác định được thành viên hoặc công việc.");
     }
 
-    const { data, error } = await state.db
+    if (status === "completed" && !state.isTeamLeader) {
+        throw new Error("Chỉ trưởng nhóm mới có thể đánh dấu công việc hoàn thành.");
+    }
+
+    let updateQuery = state.db
         .from("task_assignments")
         .update({
             assignment_state: status,
             is_done: status === "completed"
         })
-        .eq("task_id", state.selectedTask.id)
-        .eq("member_id", state.memberId)
-        .select("task_id");
+        .eq("task_id", state.selectedTask.id);
+    if (!(state.isTeamLeader && status === "completed")) {
+        updateQuery = updateQuery.eq("member_id", state.memberId);
+    }
+    const { data, error } = await updateQuery.select("task_id");
 
     if (error) throw error;
     if (!data?.length) {
@@ -1274,6 +1346,12 @@ async function updateTaskStatus(status) {
 /* ==========================================
    EVENT: OPEN AND CLOSE POPUPS
 ========================================== */
+
+document.addEventListener("mousedown", event => {
+    if (event.target.closest(".comment-mention-suggestion")) {
+        event.preventDefault();
+    }
+});
 
 document.addEventListener("click", event => {
     const backButton = event.target.closest("[data-back-task]");
@@ -1447,18 +1525,22 @@ document.getElementById("groupFilter")
 
     });
 
-document.getElementById("taskSort")
-    ?.addEventListener("change", () => {
-        state.page = 1;
-        applyFilters();
-    });
+el.teamUpcomingDays?.addEventListener("change", event => {
+    const inputValue = event.target.value.trim();
+    const days = Number(inputValue);
+    if (!inputValue || !Number.isSafeInteger(days) || days < 0) {
+        event.target.value = String(state.deadlineWindowDays);
+        return;
+    }
+    state.deadlineWindowDays = days;
+    renderTeamUpcomingTaskAlert();
+});
 
 
 document.getElementById("resetTaskFilters")
 ?.addEventListener("click", () => {
     state.group = "";
-    if (document.getElementById("groupFilter")) document.getElementById("groupFilter").value = "";
-    if (document.getElementById("taskSort")) document.getElementById("taskSort").value = "deadline_asc";
+    document.getElementById("groupFilter").value = "";
     state.overdueOnly = false;
     state.status = "all";
     syncTaskFilterControls();

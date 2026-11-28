@@ -6,6 +6,10 @@
       "destination": "/api/config"
     },
     {
+      "source": "/api/(.*)",
+      "destination": "/api/$1"
+    },
+    {
       "source": "/algorithm/(.*)",
       "destination": "/algorithm/$1"
     },

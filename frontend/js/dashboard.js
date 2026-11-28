@@ -1,6 +1,6 @@
 /* =========================================
    AECPT - DASHBOARD
-   AI ASSISTANT (Groq AI - Llama / Qwen)
+   AI ASSISTANT (Gemini 3.8 Flash)
 ========================================= */
 
 
@@ -14,30 +14,145 @@ const DOM = {
     chatMessages: document.getElementById("chatMessages"),
     chatForm: document.getElementById("chatForm"),
     messageInput: document.getElementById("messageInput"),
+    chatSyncStatus: document.getElementById("chatSyncStatus"),
     sendButton: document.getElementById("sendButton"),
     quickActions: document.getElementById("quickActions"),
     noEventCard: document.querySelector(".no-event-card"),
+    createEventAction: document.querySelector(".event-card-action"),
     createEventModal: document.getElementById("createEventModal"),
     createEventForm: document.getElementById("createEventForm"),
     newEventName: document.getElementById("newEventName"),
+    newEventStartDate: document.getElementById("newEventStartDate"),
+    newEventStartDatePicker: document.getElementById("newEventStartDatePicker"),
+    newEventEndDate: document.getElementById("newEventEndDate"),
+    newEventEndDatePicker: document.getElementById("newEventEndDatePicker"),
     newEventDescription: document.getElementById("newEventDescription"),
+    newEventAttachment: document.getElementById("newEventAttachment"),
+    newEventAttachmentName: document.getElementById("newEventAttachmentName"),
     createEventFeedback: document.getElementById("createEventFeedback"),
     submitCreateEvent: document.getElementById("submitCreateEvent"),
     closeCreateEventModal: document.getElementById("closeCreateEventModal"),
     cancelCreateEvent: document.getElementById("cancelCreateEvent"),
     attachButton: document.getElementById("attachButton"),
     fileInput: document.getElementById("fileInput"),
-    attachmentPreviewList: document.getElementById("attachmentPreviewList"),
-    chatPanel: document.querySelector(".chat-panel"),
     activeEventSelect: document.getElementById("activeEventSelect"),
     activeEventCard: document.getElementById("activeEventCard"),
     activeEventName: document.getElementById("activeEventName"),
     activeEventDates: document.getElementById("activeEventDates"),
     activeEventDesc: document.getElementById("activeEventDesc"),
+    activeEventAttachments: document.getElementById("activeEventAttachments"),
     activeEventTasksCount: document.getElementById("activeEventTasksCount"),
     activeEventStatus: document.getElementById("activeEventStatus"),
+    toggleActiveEventDetails: document.getElementById("toggleActiveEventDetails"),
     completeEventButton: document.getElementById("completeEventButton")
 };
+const INITIAL_DASHBOARD_CHAT_HTML = DOM.chatMessages?.innerHTML || "";
+
+const EVENT_ATTACHMENT_BUCKET = "event-attachments";
+const MAX_EVENT_ATTACHMENT_SIZE = 20 * 1024 * 1024;
+const EVENT_ATTACHMENT_EXTENSIONS = new Set(["pdf", "doc", "docx", "txt", "md"]);
+
+function parseEventDate(value) {
+    const input = String(value || "").trim();
+    if (!input) return "";
+
+    let year;
+    let month;
+    let day;
+    let match = /^(\d{4})[./\s-](\d{1,2})[./\s-](\d{1,2})$/.exec(input);
+    if (match) {
+        [, year, month, day] = match;
+    } else {
+        match = /^(\d{1,2})[./\s-](\d{1,2})[./\s-](\d{2}|\d{4})$/.exec(input);
+        if (!match) return null;
+        [, day, month, year] = match;
+        if (year.length === 2) {
+            const shortYear = Number(year);
+            year = String(shortYear < 50 ? 2000 + shortYear : 1900 + shortYear);
+        }
+    }
+
+    year = Number(year);
+    month = Number(month);
+    day = Number(day);
+    const date = new Date(year, month - 1, day);
+    if (year < 1000 ||
+        date.getFullYear() !== year ||
+        date.getMonth() !== month - 1 ||
+        date.getDate() !== day) {
+        return null;
+    }
+
+    return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function formatEventDateInput(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
+    return match ? `${match[3]}/${match[2]}/${match[1]}` : "";
+}
+
+function autoFormatEventDateInput(input, event) {
+    const rawValue = input.value;
+    const wasAutoFormatted = input.dataset.autoDateMask === "true";
+    const previousValue = input.dataset.autoDateMaskValue || "";
+
+    if (/\s/.test(rawValue)) {
+        const values = rawValue.trim().split(/[\s./-]+/).filter(Boolean).slice(0, 3);
+        const parts = values.map((value, index) =>
+            index < 2 ? value.slice(-2).padStart(2, "0") : value.slice(0, 4)
+        );
+        let formatted = parts.join("/");
+        if (/\s$/.test(rawValue) && parts.length > 0 && parts.length < 3) {
+            formatted += "/";
+        }
+        input.value = formatted;
+        input.setSelectionRange(formatted.length, formatted.length);
+        input.dataset.autoDateMask = formatted.includes("/") ? "true" : "false";
+        input.dataset.autoDateMaskValue = formatted;
+        return;
+    }
+
+    if (event.inputType === "deleteContentBackward" &&
+        wasAutoFormatted &&
+        previousValue.endsWith("/") &&
+        rawValue === previousValue.slice(0, -1)) {
+        input.dataset.autoDateMask = "false";
+        input.dataset.autoDateMaskValue = rawValue;
+        return;
+    }
+
+    if (!wasAutoFormatted && /[./-]/.test(rawValue)) {
+        input.dataset.autoDateMask = "false";
+        input.dataset.autoDateMaskValue = rawValue;
+        return;
+    }
+
+    const cursor = input.selectionStart ?? rawValue.length;
+    const digitsBeforeCursor = (rawValue.slice(0, cursor).match(/\d/g) || []).length;
+    const digits = rawValue.replace(/\D/g, "").slice(0, 8);
+    let formatted = digits.slice(0, 2);
+    if (digits.length >= 2) {
+        formatted += `/${digits.slice(2, 4)}`;
+    }
+    if (digits.length >= 4) {
+        formatted += `/${digits.slice(4)}`;
+    }
+
+    if (formatted !== rawValue) {
+        input.value = formatted;
+        let nextCursor = digitsBeforeCursor;
+        if (digitsBeforeCursor >= 2 && formatted.length > digitsBeforeCursor) {
+            nextCursor += 1;
+        }
+        if (digitsBeforeCursor >= 4 && formatted.length > nextCursor) {
+            nextCursor += 1;
+        }
+        input.setSelectionRange(nextCursor, nextCursor);
+    }
+
+    input.dataset.autoDateMask = formatted.includes("/") ? "true" : "false";
+    input.dataset.autoDateMaskValue = formatted;
+}
 
 
 /* =========================================
@@ -46,13 +161,23 @@ const DOM = {
 
 const state = {
     currentUser: null,
+    workspaceId: null,
     conversationId: null,
     messages: [],
     isSending: false,
     activeEvent: null,
-    pendingTimelinePlan: null,
-    pendingAttachments: []
+    pendingTimelinePlan: null
 };
+
+window.addEventListener("ai-conversations-deleted", event => {
+    const deletedIds = event.detail?.ids;
+    if (!Array.isArray(deletedIds) || !deletedIds.includes(state.conversationId)) return;
+
+    state.conversationId = null;
+    state.messages = [];
+    state.pendingTimelinePlan = null;
+    DOM.chatMessages.innerHTML = INITIAL_DASHBOARD_CHAT_HTML;
+});
 
 
 /* =========================================
@@ -77,6 +202,9 @@ async function loadUserInfo() {
         const user = await window.loadAppUser();
         if (!user) return;
         state.currentUser = user;
+        updateEventCreationAccess();
+        const workspace = await window.ensurePersonalWorkspace(user);
+        state.workspaceId = workspace.workspace_id;
         if (DOM.greetingName) DOM.greetingName.textContent = user.name;
     } catch (error) {
         console.error("Không thể tải thông tin người dùng:", error);
@@ -88,98 +216,14 @@ async function loadUserInfo() {
    5. LOAD CHAT HISTORY
 ========================================= */
 
-async function loadChatHistory() {
+async function loadDashboardChatHistory() {
     try {
-        const userId = window.appUser?.id || (await window.loadAppUser?.())?.id || null;
-        if (userId && window.ChatHistoryStore?.syncFromSupabase) {
-            await window.ChatHistoryStore.syncFromSupabase(userId);
-        }
-        if (typeof window.renderSidebarChatHistory === "function") {
-            window.renderSidebarChatHistory(userId);
-        } else {
-            const conversations = window.GroqService?.getSavedConversations(userId) || [];
-            renderChatHistory(conversations);
-        }
+        const conversations = await window.loadChatHistory(state.currentUser);
+        window.GeminiService?.setSavedConversations(conversations);
     } catch (error) {
         console.error("Không thể tải lịch sử trò chuyện:", error);
     }
 }
-
-function renderChatHistory(conversations) {
-    const section = document.getElementById("chatHistorySection");
-    const list = document.getElementById("chatHistoryList");
-
-    if (!section || !list) return;
-
-    list.innerHTML = "";
-    section.hidden = !conversations?.length;
-
-    if (!conversations?.length) return;
-
-    conversations.forEach(conversation => {
-        const item = document.createElement("div");
-        item.className = "chat-history-item";
-        if (window._activeConversationId && window._activeConversationId === conversation.id) {
-            item.classList.add("active");
-        }
-        item.dataset.id = conversation.id;
-
-        const icon = document.createElement("i");
-        icon.setAttribute("data-lucide", "message-square");
-
-        const title = document.createElement("span");
-        title.textContent = conversation.title;
-
-        item.append(icon, title);
-
-        item.addEventListener("click", () => {
-            openConversation(conversation.id);
-        });
-
-        list.appendChild(item);
-    });
-
-    initializeIcons();
-}
-
-async function saveCurrentConversation() {
-    if (!state.conversationId || !state.messages?.length) return null;
-
-    const firstUserEntry = state.messages.find(m => m.role === "user");
-    const firstUserMsg = (firstUserEntry?.content || "").trim()
-        || firstUserEntry?.attachments?.[0]?.name
-        || "Cuộc trò chuyện";
-    const title = firstUserMsg.length > 28 ? firstUserMsg.slice(0, 28) + "…" : firstUserMsg;
-    const activeEventId = state.activeEvent?.event_id || window.GroqService?.getActiveEventId?.() || null;
-
-    window._activeConversationId = state.conversationId;
-
-    return window.GroqService?.saveConversation?.({
-        id: state.conversationId,
-        title,
-        updatedAt: new Date().toISOString(),
-        activeEventId,
-        messages: state.messages.map(m => ({
-            role: m.role,
-            content: m.content,
-            ...(m.planData
-                ? {
-                    planData: window.ChatHistoryStore
-                        ? window.ChatHistoryStore.serializePlanData(m.planData)
-                        : m.planData
-                }
-                : {}),
-            ...(Array.isArray(m.attachments) && m.attachments.length > 0
-                ? {
-                    attachments: window.ChatHistoryStore?.serializeAttachments
-                        ? window.ChatHistoryStore.serializeAttachments(m.attachments)
-                        : m.attachments
-                }
-                : {})
-        }))
-    });
-}
-
 
 /* =========================================
    6. OPEN CONVERSATION
@@ -187,70 +231,50 @@ async function saveCurrentConversation() {
 
 async function openConversation(id) {
     try {
-        const userId = window.appUser?.id || (await window.loadAppUser?.())?.id || null;
-        let conversations = window.GroqService?.getSavedConversations(userId) || [];
-        let conversation = conversations.find(c => c.id === id);
-
-        if (!conversation && window.GroqService?.syncConversations) {
-            conversations = await window.GroqService.syncConversations(userId);
-            conversation = (conversations || []).find(c => c.id === id);
-        }
-
+        const conversations = window.GeminiService?.getSavedConversations() || [];
+        const conversation = conversations.find(c => c.id === id);
         if (!conversation) return;
 
-        const revivedMessages = window.ChatHistoryStore
-            ? window.ChatHistoryStore.reviveMessages(conversation.messages || [])
-            : (conversation.messages || []).map(m => ({ ...m }));
-
-        // Fallback phục hồi bảng timeline cho dữ liệu lịch sử cũ nếu từng bị thiếu planData
-        for (const msg of revivedMessages) {
-            if (!msg.planData && typeof msg.content === "string" && /```timeline_data/i.test(msg.content) && window.TimelineEngine?.parseTimelineFromAI) {
-                try {
-                    const parsed = await window.TimelineEngine.parseTimelineFromAI(msg.content);
-                    if (parsed) msg.planData = parsed;
-                } catch (err) {
-                    console.warn("Không thể phân tích lại timeline_data từ tin nhắn cũ:", err);
-                }
-            }
-        }
-
         state.conversationId = conversation.id;
-        window._activeConversationId = conversation.id;
-        state.messages = revivedMessages;
+        state.messages = conversation.messages || [];
+        const linkedEventId = conversation.activeEventId;
 
-        if (conversation.activeEventId && window.supabaseClient) {
-            try {
-                const { data: convEvent } = await window.supabaseClient
-                    .from("events")
-                    .select("*")
-                    .eq("event_id", conversation.activeEventId)
-                    .maybeSingle();
-                if (convEvent) {
-                    state.activeEvent = convEvent;
-                    if (!window.AECPTAiUtils?.isEventFinished?.(convEvent)) {
-                        window.GroqService?.setActiveEventId?.(convEvent.event_id, userId);
+        if (linkedEventId && window.supabaseClient) {
+            const { data: linkedEvent, error } = await window.supabaseClient
+                .from("events")
+                .select("event_id, event_label, event_category, category_note, n_tasks, first_on_air_date, last_on_air_date, is_completed, status")
+                .eq("event_id", linkedEventId)
+                .maybeSingle();
+            if (error) throw error;
+            // Ignore a slow response if another conversation was opened in the meantime.
+            if (state.conversationId !== conversation.id) return;
+
+            if (linkedEvent) {
+                state.activeEvent = linkedEvent;
+                window.GeminiService?.setActiveEventId(linkedEvent.event_id);
+                if (DOM.noEventCard) DOM.noEventCard.style.display = "none";
+                if (DOM.activeEventSelect) {
+                    let option = [...DOM.activeEventSelect.options]
+                        .find(item => item.value === linkedEvent.event_id);
+                    if (!option) {
+                        option = document.createElement("option");
+                        option.value = linkedEvent.event_id;
+                        DOM.activeEventSelect.appendChild(option);
                     }
-                    updateEventCardUI(convEvent);
-                    renderActiveEventSelect(convEvent);
+                    option.textContent = `${linkedEvent.event_label} - ${linkedEvent.category_note || linkedEvent.event_category || linkedEvent.event_id}`;
+                    DOM.activeEventSelect.value = linkedEvent.event_id;
                 }
-            } catch (evErr) {
-                console.warn("Không thể tải sự kiện của cuộc trò chuyện:", evErr);
+                updateEventCardUI(linkedEvent);
             }
         }
-
-        const latestUnsavedPlanMsg = [...revivedMessages].reverse().find(m => m.planData && !m.planData.isSaved);
-        state.pendingTimelinePlan = latestUnsavedPlanMsg ? latestUnsavedPlanMsg.planData : null;
-
-        document.querySelectorAll(".chat-history-item").forEach(item => {
-            item.classList.toggle("active", item.dataset.id === conversation.id);
-        });
-
         renderAllMessages();
     } catch (error) {
         console.error("Không thể mở cuộc trò chuyện:", error);
+        renderAllMessages();
     }
 }
-window.openConversation = openConversation;
+
+window.openChatConversation = openConversation;
 
 
 /* =========================================
@@ -271,84 +295,22 @@ function formatMessage(content) {
     if (!content) return "";
     let safe = escapeHTML(content);
 
-    // Hỗ trợ định dạng Markdown cơ bản của AI
+    // Hỗ trợ định dạng Markdown cơ bản của Gemini
     safe = safe.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
     safe = safe.replace(/\*(.*?)\*/g, "<em>$1</em>");
     safe = safe.replace(/`([^`]+)`/g, "<code style='background:rgba(0,0,0,0.06); padding:2px 5px; border-radius:4px; font-family:monospace;'>$1</code>");
 
-    const lines = safe.split("\n");
-    const result = [];
-    let inTable = false;
-    let tableLines = [];
-
-    function flushTable() {
-        if (!tableLines.length) return;
-        const validRows = tableLines.filter(row => {
-            const trimmed = row.trim();
-            return !/^\|?\s*[-:]+[-| :]*\s*\|?$/.test(trimmed);
-        });
-
-        if (validRows.length >= 1) {
-            let tableHtml = `<div class="chat-md-table-wrap"><table class="chat-md-table">`;
-            
-            // Header
-            const headerCells = validRows[0].split("|").map(c => c.trim()).filter((c, i, a) => !(i === 0 && c === "") && !(i === a.length - 1 && c === ""));
-            tableHtml += `<thead><tr>`;
-            headerCells.forEach(cell => {
-                tableHtml += `<th>${cell}</th>`;
-            });
-            tableHtml += `</tr></thead><tbody>`;
-
-            // Body
-            validRows.slice(1).forEach((row, rIdx) => {
-                const cells = row.split("|").map(c => c.trim()).filter((c, i, a) => !(i === 0 && c === "") && !(i === a.length - 1 && c === ""));
-                if (cells.length) {
-                    tableHtml += `<tr>`;
-                    cells.forEach((cell, cIdx) => {
-                        const isFirst = cIdx === 0;
-                        tableHtml += `<td class="${isFirst ? 'col-stt' : ''}">${cell}</td>`;
-                    });
-                    tableHtml += `</tr>`;
-                }
-            });
-
-            tableHtml += `</tbody></table></div>`;
-            result.push(tableHtml);
-        }
-        tableLines = [];
-        inTable = false;
-    }
-
-    for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        const trimmed = line.trim();
-
-        if (trimmed.startsWith("|") && (trimmed.endsWith("|") || trimmed.includes("|"))) {
-            inTable = true;
-            tableLines.push(trimmed);
-            continue;
-        } else if (inTable) {
-            flushTable();
-        }
-
-        if (!trimmed) {
-            continue;
-        }
-
-        if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-            result.push(`<li style="margin-left: 18px; margin-bottom: 4px;">${trimmed.substring(2)}</li>`);
-        } else if (/^\d+\.\s+/.test(trimmed)) {
-            result.push(`<p style="margin-bottom: 6px; font-weight: 600; color: var(--primary-dark, #312e81);">${line}</p>`);
-        } else {
-            result.push(`<p style="margin-bottom: 6px;">${line}</p>`);
-        }
-    }
-
-    if (inTable) {
-        flushTable();
-    }
-
-    return result.join("");
+    return safe
+        .split("\n")
+        .map(line => {
+            const trimmed = line.trim();
+            if (!trimmed) return "";
+            if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+                return `<li style="margin-left: 18px; margin-bottom: 4px;">${trimmed.substring(2)}</li>`;
+            }
+            return `<p style="margin-bottom: 6px;">${line}</p>`;
+        })
+        .join("");
 }
 
 function renderTimelinePlanCard(plan) {
@@ -363,30 +325,20 @@ function renderTimelinePlanCard(plan) {
         const draftStr = t.deadline ? new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(t.deadline)) : "—";
         const fbStr = t.feedback_due ? new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(t.feedback_due)) : "—";
         const badge = isCrit ? `<span class="critical-badge">Đường găng</span>` : `<span class="normal-badge">Dư ${cpm.schedule[t.id]?.slack || 0}h</span>`;
-        const primary = escapeHTML(t.assignee_name || "Chưa phân công");
-        const backup = t.backup_name ? `<br><small style="color:#64748b;">(Dự phòng: ${escapeHTML(t.backup_name)})</small>` : "";
-        const conflictBadge = (t.flags && t.flags.includes("CONFLICT_RESOLVED")) ? `<br><span style="display:inline-block; margin-top:2px; font-size:10px; background:#fef08a; color:#854d0e; padding:1px 5px; border-radius:3px;">⚡ Đổi sang dự phòng</span>` : "";
+        const primary = t.assignee_name || "Chưa phân công";
+        const backup = t.backup_name ? `<br><small style="color:#64748b;">(Dự phòng: ${t.backup_name})</small>` : "";
 
         return `<tr>
-            <td><strong>${escapeHTML(t.id)}</strong></td>
+            <td><strong>${t.id}</strong></td>
             <td><strong>${escapeHTML(t.name)}</strong></td>
-            <td>${escapeHTML(t.duration)}h</td>
-            <td>${primary}${backup}${conflictBadge}</td>
+            <td>${t.duration}h</td>
+            <td>${primary}${backup}</td>
             <td>${onAirStr}</td>
             <td>${draftStr}</td>
             <td>${fbStr}</td>
             <td>${badge}</td>
         </tr>`;
     }).join("");
-
-    const conflictAlert = (plan.conflictNotes && plan.conflictNotes.length > 0)
-        ? `<div style="background: #fffbeb; border: 1px solid #fef3c7; border-left: 3px solid #f59e0b; border-radius: 4px; padding: 6px 10px; margin-bottom: 8px; font-size: 11.5px; color: #92400e;">
-            <strong>⚡ Tự động tối ưu trùng lịch (Thuật toán Bản 3):</strong>
-            <ul style="margin: 2px 0 0 16px; padding: 0;">
-                ${plan.conflictNotes.map(n => `<li>${escapeHTML(n)}</li>`).join("")}
-            </ul>
-        </div>`
-        : "";
 
     card.innerHTML = `
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
@@ -395,7 +347,6 @@ function renderTimelinePlanCard(plan) {
                 Tổng thời lượng tối thiểu: ${cpm.totalHours} giờ
             </span>
         </div>
-        ${conflictAlert}
         <p style="font-size: 12px; color: #475569; margin: 0 0 8px;">
             📌 Đường găng (Critical Path): <strong style="color: #b91c1c;">${cpm.criticalPath.join(" → ") || "Không có"}</strong>
         </p>
@@ -430,18 +381,6 @@ function renderTimelinePlanCard(plan) {
     const saveBtn = card.querySelector(".btn-confirm-save");
     const statusMsg = card.querySelector(".save-status-msg");
 
-    if (plan.isSaved) {
-        saveBtn.disabled = true;
-        saveBtn.style.background = "#10b981";
-        saveBtn.innerHTML = `<i data-lucide="check" style="width: 14px; height: 14px;"></i> Đã lưu thành công!`;
-        if (plan.savedResult?.event_id) {
-            statusMsg.textContent = `Đã lưu vào sự kiện ${plan.savedResult.event_id} với ${plan.savedResult.task_count ?? tasks.length} công việc.`;
-        } else {
-            statusMsg.textContent = "Kế hoạch này đã được lưu vào Supabase.";
-        }
-        return card;
-    }
-
     saveBtn.addEventListener("click", async () => {
         saveBtn.disabled = true;
         saveBtn.innerHTML = `<i data-lucide="loader" style="width: 14px; height: 14px;"></i> Đang lưu vào Supabase...`;
@@ -449,13 +388,6 @@ function renderTimelinePlanCard(plan) {
 
         try {
             const result = await window.TimelineEngine.savePlanToSupabase(plan);
-            plan.isSaved = true;
-            plan.savedResult = {
-                event_id: result.event_id,
-                event_label: result.event_label,
-                task_count: result.task_count
-            };
-
             saveBtn.style.background = "#10b981";
             saveBtn.innerHTML = `<i data-lucide="check" style="width: 14px; height: 14px;"></i> Đã lưu thành công!`;
             statusMsg.textContent = `Đã lưu vào sự kiện ${result.event_id} với ${result.task_count} công việc.`;
@@ -465,7 +397,7 @@ function renderTimelinePlanCard(plan) {
 
             // Làm mới bộ chọn sự kiện trên Dashboard
             if (typeof initializeEventSelector === "function") {
-                if (window.GroqService) window.GroqService.eventsCache = null;
+                window.GeminiService.eventsCache = null;
                 await initializeEventSelector();
             }
 
@@ -480,10 +412,6 @@ function renderTimelinePlanCard(plan) {
             state.messages.push(confirmMsg);
             renderMessage(confirmMsg);
 
-            // Lưu trạng thái đã lưu của bảng & tin nhắn xác nhận vào lịch sử chat
-            await saveCurrentConversation();
-            await loadChatHistory();
-
         } catch (err) {
             console.error("Lỗi lưu Supabase:", err);
             saveBtn.disabled = false;
@@ -495,60 +423,6 @@ function renderTimelinePlanCard(plan) {
     });
 
     return card;
-}
-
-function renderMessageAttachments(attachments) {
-    const wrap = document.createElement("div");
-    wrap.className = "message-attachments";
-
-    attachments.forEach(att => {
-        if (att.kind === "image" && (att.thumbnailUrl || att.imageDataUrl)) {
-            const thumbWrap = document.createElement("div");
-            thumbWrap.className = "msg-attachment-thumb-wrap";
-
-            const img = document.createElement("img");
-            img.className = "msg-attachment-thumb";
-            img.src = att.thumbnailUrl || att.imageDataUrl;
-            img.alt = att.name || "Hình ảnh đính kèm";
-
-            const cap = document.createElement("span");
-            cap.className = "msg-attachment-caption";
-            cap.textContent = att.name || "Hình ảnh";
-
-            thumbWrap.append(img, cap);
-            wrap.appendChild(thumbWrap);
-            return;
-        }
-
-        const meta = window.FileParser?.getVisualMeta
-            ? window.FileParser.getVisualMeta(att.ext, att.kind)
-            : { badgeText: (att.ext || "FILE").toUpperCase(), badgeClass: "badge-text" };
-
-        const card = document.createElement("div");
-        card.className = "msg-attachment-card";
-
-        const badge = document.createElement("span");
-        badge.className = `attachment-badge ${meta.badgeClass}`;
-        badge.textContent = meta.badgeText;
-
-        const info = document.createElement("div");
-        info.className = "attachment-info";
-
-        const nameEl = document.createElement("span");
-        nameEl.className = "attachment-name";
-        nameEl.textContent = att.name || "Tệp đính kèm";
-
-        const sizeText = window.FileParser?.formatBytes ? window.FileParser.formatBytes(att.size) : "";
-        const subEl = document.createElement("span");
-        subEl.className = "attachment-meta";
-        subEl.textContent = sizeText || meta.typeLabel || "Tệp";
-
-        info.append(nameEl, subEl);
-        card.append(badge, info);
-        wrap.appendChild(card);
-    });
-
-    return wrap;
 }
 
 function renderMessage(message) {
@@ -579,15 +453,7 @@ function renderMessage(message) {
     } else {
         const bubble = document.createElement("div");
         bubble.className = "message-bubble";
-
-        if (Array.isArray(message.attachments) && message.attachments.length > 0) {
-            bubble.appendChild(renderMessageAttachments(message.attachments));
-        }
-        if ((message.content || "").trim()) {
-            const textWrap = document.createElement("div");
-            textWrap.innerHTML = formatMessage(message.content);
-            bubble.appendChild(textWrap);
-        }
+        bubble.innerHTML = formatMessage(message.content);
 
         const avatar = document.createElement("div");
         avatar.className = "message-avatar user-avatar-small";
@@ -616,62 +482,32 @@ function renderAllMessages() {
 
 
 /* =========================================
-   8. SEND MESSAGE (Groq AI & Timeline Planning)
+   8. SEND MESSAGE (Gemini 3.8 Flash & Timeline Planning)
 ========================================= */
 
 async function sendMessage(message) {
-    if (state.isSending) return;
-
-    const content = String(message || "").trim();
-    const isStillParsing = state.pendingAttachments.some(att => att.status === "parsing");
-    if (isStillParsing) {
-        alert("Hệ thống đang đọc nội dung tệp đính kèm, vui lòng đợi xong rồi bấm gửi.");
-        return;
-    }
-
-    const readyAttachments = state.pendingAttachments.filter(att => att.status === "ready");
-    if (!content && readyAttachments.length === 0) {
-        if (state.pendingAttachments.some(att => att.status === "error")) {
-            alert("Vui lòng xóa tệp bị lỗi hoặc chọn tệp hợp lệ trước khi gửi.");
-        }
-        return;
-    }
+    const content = message.trim();
+    if (!content || state.isSending) return;
 
     // Kiểm tra nếu người dùng chat "Đồng ý lưu" / "Lưu vào Supabase" khi đang có kế hoạch chờ lưu
     const lower = content.toLowerCase();
-    if (readyAttachments.length === 0 && state.pendingTimelinePlan && (lower.includes("đồng ý lưu") || lower.includes("lưu vào supabase") || lower.includes("xác nhận lưu"))) {
+    if (state.pendingTimelinePlan && (lower.includes("đồng ý lưu") || lower.includes("lưu vào supabase") || lower.includes("xác nhận lưu"))) {
         const saveBtn = document.querySelector(".btn-confirm-save:not([disabled])");
         if (saveBtn) {
-            if (DOM.messageInput) DOM.messageInput.value = "";
             saveBtn.click();
             return;
         }
     }
 
-    const attachmentsToSend = readyAttachments.map(att => ({ ...att }));
-    const persistedAttachments = window.ChatHistoryStore?.serializeAttachments
-        ? window.ChatHistoryStore.serializeAttachments(attachmentsToSend)
-        : attachmentsToSend;
-
-    state.pendingAttachments = [];
-    if (typeof renderComposerAttachments === "function") {
-        renderComposerAttachments();
-    }
-    if (DOM.messageInput) {
-        DOM.messageInput.value = "";
-    }
-
     state.isSending = true;
     DOM.sendButton.disabled = true;
 
-    // Hiển thị tin nhắn người dùng (kèm thẻ tệp / ảnh nếu có)
+    // Hiển thị tin nhắn người dùng
     const userMessage = {
         role: "user",
-        content: content,
-        ...(persistedAttachments.length > 0 ? { attachments: persistedAttachments } : {})
+        content: content
     };
 
-    const historyBeforeCurrent = state.messages.slice();
     state.messages.push(userMessage);
     renderMessage(userMessage);
 
@@ -683,35 +519,13 @@ async function sendMessage(message) {
             state.conversationId = "conv_" + Date.now();
         }
 
-        let result = null;
-        const targetEventId = state.activeEvent?.event_id || null;
-
-        // Ưu tiên 1: Gọi Groq AI như hiện tại
-        try {
-            if (!window.GroqService) {
-                throw new Error("Dịch vụ Groq AI chưa sẵn sàng.");
-            }
-            result = await window.GroqService.sendMessage(content, historyBeforeCurrent, targetEventId, attachmentsToSend);
-        } catch (groqError) {
-            console.warn("[AI Provider] Groq gặp lỗi hoặc hết hạn mức/token, chuyển sang Gemini dự phòng:", groqError);
-
-            // Ưu tiên 2: Fallback sang Google Gemini Flash khi Groq gặp lỗi / hết quota / không có key
-            if (window.GeminiService) {
-                try {
-                    const geminiResult = await window.GeminiService.sendMessage(content, historyBeforeCurrent, targetEventId, attachmentsToSend);
-                    result = {
-                        reply: (geminiResult.reply || "") + "\n\n> 💡 *(Phản hồi được tạo tự động bởi Google Gemini Flash dự phòng do Groq AI bận hoặc hết hạn ngạch/token)*",
-                        event: geminiResult.event || null,
-                        model: geminiResult.model || "gemini-flash"
-                    };
-                } catch (geminiError) {
-                    console.error("[AI Provider] Cả Groq và Gemini đều thất bại:", geminiError);
-                    throw new Error(`Groq AI: ${groqError.message} | Gemini Backup: ${geminiError.message}`);
-                }
-            } else {
-                throw groqError;
-            }
+        if (!window.GeminiService) {
+            throw new Error("Dịch vụ Gemini AI chưa sẵn sàng. Vui lòng kiểm tra file js/gemini.js");
         }
+
+        // Gọi Gemini Flash với sự kiện đang được chọn
+        const targetEventId = state.activeEvent?.event_id || null;
+        const result = await window.GeminiService.sendMessage(content, state.messages, targetEventId);
 
         // Xóa hiệu ứng đang nhập
         document.getElementById("typingIndicator")?.remove();
@@ -754,19 +568,48 @@ async function sendMessage(message) {
         state.messages.push(aiMessage);
         renderMessage(aiMessage);
 
-        // Lưu cuộc trò chuyện (kèm planData nếu có) & đồng bộ lên Supabase theo tài khoản
-        await saveCurrentConversation();
+        // Lưu cuộc trò chuyện vào bộ nhớ và đồng bộ theo tài khoản.
+        const firstUserMsg = state.messages.find(m => m.role === "user")?.content || "Cuộc trò chuyện";
+        const title = firstUserMsg.length > 28 ? firstUserMsg.slice(0, 28) + "…" : firstUserMsg;
+        const conversation = {
+            id: state.conversationId,
+            title: title,
+            updatedAt: new Date().toISOString(),
+            activeEventId: state.activeEvent?.event_id || null,
+            messages: state.messages.map(m => ({
+                role: m.role,
+                content: m.content
+            }))
+        };
+        window.GeminiService.saveConversation(conversation);
 
-        // Cập nhật danh sách lịch sử chat trên Sidebar
-        await loadChatHistory();
+        try {
+            if (!state.currentUser?.id) {
+                throw new Error("Không xác định được tài khoản đang đăng nhập.");
+            }
+            await window.AIConversationStore.save(state.currentUser.id, conversation);
+            await loadDashboardChatHistory();
+            if (DOM.chatSyncStatus.dataset.state === "error") {
+                throw new Error(DOM.chatSyncStatus.textContent);
+            }
+            DOM.chatSyncStatus.textContent = "Lịch sử đã được đồng bộ với tài khoản.";
+            DOM.chatSyncStatus.dataset.state = "success";
+            DOM.chatSyncStatus.hidden = false;
+        } catch (saveError) {
+            console.error("Không thể đồng bộ lịch sử trò chuyện:", saveError);
+            DOM.chatSyncStatus.textContent = `Không thể đồng bộ lịch sử: ${saveError.message || "Lỗi Supabase."}`;
+            DOM.chatSyncStatus.dataset.state = "error";
+            DOM.chatSyncStatus.hidden = false;
+            window.renderChatHistory?.(window.GeminiService.getSavedConversations());
+        }
 
     } catch (error) {
         document.getElementById("typingIndicator")?.remove();
-        console.error("Groq AI error:", error);
+        console.error("Gemini Flash error:", error);
 
         const errorMessage = {
             role: "assistant",
-            content: `⚠️ ${error.message || "Không thể kết nối đến Groq AI. Vui lòng kiểm tra lại API Key hoặc mạng."}`
+            content: `⚠️ ${error.message || "Không thể kết nối đến Gemini Flash. Vui lòng kiểm tra lại API Key hoặc mạng."}`
         };
 
         state.messages.push(errorMessage);
@@ -814,21 +657,19 @@ function initializeChatEvents() {
     DOM.chatForm.addEventListener("submit", event => {
         event.preventDefault();
         sendMessage(DOM.messageInput.value);
+        DOM.messageInput.value = "";
+        DOM.messageInput.style.height = "";
     });
 
     DOM.messageInput.addEventListener("keydown", event => {
-        if (event.key === "Enter" && !event.shiftKey) {
+        if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
             event.preventDefault();
             DOM.chatForm.requestSubmit();
         }
     });
-
-    DOM.messageInput.addEventListener("paste", event => {
-        const files = event.clipboardData?.files;
-        if (files && files.length > 0 && typeof handleSelectedFiles === "function") {
-            event.preventDefault();
-            handleSelectedFiles(files);
-        }
+    DOM.messageInput.addEventListener("input", () => {
+        DOM.messageInput.style.height = "auto";
+        DOM.messageInput.style.height = `${Math.min(DOM.messageInput.scrollHeight, 120)}px`;
     });
 }
 
@@ -843,6 +684,7 @@ function initializeQuickActions() {
         if (!card) return;
 
         if (card.classList.contains("no-event-card")) {
+            if (!canCreateEvent()) return;
             openCreateEventModal();
             return;
         }
@@ -854,31 +696,159 @@ function initializeQuickActions() {
     });
 }
 
+function canCreateEvent() {
+    const userRole = String(state.currentUser?.role || "").toLowerCase();
+    return userRole === "leader" || userRole.includes("trưởng nhóm");
+}
+
+function updateEventCreationAccess() {
+    const allowed = canCreateEvent();
+    if (DOM.noEventCard) {
+        DOM.noEventCard.disabled = !allowed;
+        DOM.noEventCard.setAttribute("aria-disabled", String(!allowed));
+    }
+    if (DOM.createEventAction) {
+        DOM.createEventAction.hidden = !allowed;
+    }
+}
+
 function openCreateEventModal() {
-    if (!DOM.createEventModal) return;
+    if (!canCreateEvent() || !DOM.createEventModal) return;
     DOM.createEventFeedback.textContent = "";
     DOM.createEventFeedback.classList.remove("is-error");
     DOM.createEventModal.hidden = false;
     DOM.newEventName?.focus();
 }
 
+function resetCreateEventForm() {
+    DOM.createEventForm?.reset();
+    [DOM.newEventStartDate, DOM.newEventEndDate].forEach(input => {
+        if (!input) return;
+        delete input.dataset.autoDateMask;
+        delete input.dataset.autoDateMaskValue;
+    });
+    if (DOM.newEventAttachmentName) {
+        DOM.newEventAttachmentName.textContent = "Chưa chọn tệp";
+    }
+}
+
 function closeCreateEventModal() {
     if (!DOM.createEventModal || DOM.submitCreateEvent?.disabled) return;
     DOM.createEventModal.hidden = true;
-    DOM.createEventForm?.reset();
+    resetCreateEventForm();
     DOM.createEventFeedback.textContent = "";
     DOM.createEventFeedback.classList.remove("is-error");
     DOM.noEventCard?.focus();
 }
 
 function initializeCreateEventModal() {
+    [
+        [DOM.newEventStartDate, DOM.newEventStartDatePicker],
+        [DOM.newEventEndDate, DOM.newEventEndDatePicker]
+    ].forEach(([textInput, datePicker]) => {
+        if (!textInput || !datePicker) return;
+
+        const pickerButton = DOM.createEventForm.querySelector(
+            `[data-date-picker-for="${textInput.id}"]`
+        );
+        textInput.addEventListener("beforeinput", event => {
+            const replacingValue =
+                textInput.selectionStart === 0 &&
+                textInput.selectionEnd === textInput.value.length;
+            if (replacingValue || event.inputType === "insertFromPaste") {
+                textInput.dataset.autoDateMask = "false";
+            }
+        });
+        textInput.addEventListener("input", event => {
+            autoFormatEventDateInput(textInput, event);
+        });
+        pickerButton?.addEventListener("click", () => {
+            datePicker.value = parseEventDate(textInput.value) || "";
+            if (typeof datePicker.showPicker === "function") {
+                try {
+                    datePicker.showPicker();
+                    return;
+                } catch (error) {
+                    console.warn("Không thể mở bộ chọn ngày:", error);
+                }
+            }
+            datePicker.click();
+        });
+        datePicker.addEventListener("change", () => {
+            textInput.value = formatEventDateInput(datePicker.value);
+        });
+        textInput.addEventListener("blur", () => {
+            const parsedDate = parseEventDate(textInput.value);
+            if (parsedDate) {
+                textInput.value = formatEventDateInput(parsedDate);
+            }
+        });
+    });
+
+    DOM.newEventAttachment?.addEventListener("change", () => {
+        const file = DOM.newEventAttachment.files?.[0];
+        if (DOM.newEventAttachmentName) {
+            DOM.newEventAttachmentName.textContent =
+                file?.name || "Chưa chọn tệp";
+        }
+    });
+
     DOM.createEventForm?.addEventListener("submit", async event => {
         event.preventDefault();
+        if (!canCreateEvent()) {
+            DOM.createEventFeedback.textContent = "Chỉ trưởng nhóm mới có thể tạo sự kiện.";
+            DOM.createEventFeedback.classList.add("is-error");
+            return;
+        }
         const eventName = DOM.newEventName.value.trim();
         const description = DOM.newEventDescription.value.trim();
+        const startDateInput = DOM.newEventStartDate.value.trim();
+        const endDateInput = DOM.newEventEndDate.value.trim();
+        const parsedStartDate = parseEventDate(startDateInput);
+        const parsedEndDate = parseEventDate(endDateInput);
+        const startDate = parsedStartDate || null;
+        const endDate = parsedEndDate || null;
+        const attachmentFile = DOM.newEventAttachment.files?.[0] || null;
         if (!eventName) {
             DOM.newEventName.focus();
             return;
+        }
+        if (startDateInput && !parsedStartDate) {
+            DOM.createEventFeedback.textContent =
+                "Ngày bắt đầu không hợp lệ. Hãy nhập ngày/tháng/năm, ví dụ 1/2/2026.";
+            DOM.createEventFeedback.classList.add("is-error");
+            DOM.newEventStartDate.focus();
+            return;
+        }
+        if (endDateInput && !parsedEndDate) {
+            DOM.createEventFeedback.textContent =
+                "Ngày kết thúc không hợp lệ. Hãy nhập ngày/tháng/năm, ví dụ 1/2/2026.";
+            DOM.createEventFeedback.classList.add("is-error");
+            DOM.newEventEndDate.focus();
+            return;
+        }
+        if (Boolean(startDate) !== Boolean(endDate)) {
+            DOM.createEventFeedback.textContent = "Hãy chọn cả ngày bắt đầu và ngày kết thúc.";
+            DOM.createEventFeedback.classList.add("is-error");
+            return;
+        }
+        if (startDate && endDate && startDate > endDate) {
+            DOM.createEventFeedback.textContent = "Ngày bắt đầu không thể sau ngày kết thúc.";
+            DOM.createEventFeedback.classList.add("is-error");
+            return;
+        }
+        if (attachmentFile) {
+            const extension = attachmentFile.name.split(".").pop().toLowerCase();
+            if (!EVENT_ATTACHMENT_EXTENSIONS.has(extension)) {
+                DOM.createEventFeedback.textContent = "Chỉ hỗ trợ tệp PDF, Word, TXT hoặc MD.";
+                DOM.createEventFeedback.classList.add("is-error");
+                return;
+            }
+            if (attachmentFile.size === 0 || attachmentFile.size > MAX_EVENT_ATTACHMENT_SIZE) {
+                DOM.createEventFeedback.textContent = "Tệp phải lớn hơn 0 byte và không được vượt quá 20 MB.";
+                DOM.createEventFeedback.classList.add("is-error");
+                return;
+            }
         }
 
         const client = window.supabaseClient;
@@ -887,7 +857,7 @@ function initializeCreateEventModal() {
             DOM.createEventFeedback.classList.add("is-error");
             return;
         }
-        if (!window.GroqService) {
+        if (!window.GeminiService) {
             DOM.createEventFeedback.textContent = "Trợ lý sự kiện chưa sẵn sàng. Vui lòng tải lại trang và thử lại.";
             DOM.createEventFeedback.classList.add("is-error");
             return;
@@ -898,130 +868,81 @@ function initializeCreateEventModal() {
         DOM.createEventFeedback.textContent = "";
         DOM.createEventFeedback.classList.remove("is-error");
 
+        let uploadedFilePath = "";
         try {
-            // 1. Luôn làm mới thông tin tài khoản để nhận diện đúng vai trò (Leader/Member) và Workspace
-            let user = await window.loadAppUser?.(true);
-            if (!user) user = state.currentUser;
-
-            if (!user || !user.id) {
-                DOM.createEventFeedback.textContent = "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.";
-                DOM.createEventFeedback.classList.add("is-error");
-                return;
+            if (!state.workspaceId) {
+                throw new Error("Không xác định được workspace hiện tại.");
             }
 
-            // 2. Kiểm tra quyền Leader theo chính sách bảo mật RLS (chỉ Leader mới được tạo sự kiện)
-            const isLeader = Boolean(user.isLeader || user.role === "Trưởng nhóm" || String(user.accountRole || "").toLowerCase() === "leader");
-            if (!isLeader) {
-                DOM.createEventFeedback.textContent = `Tài khoản "${user.name}" (${user.email || user.id}) có vai trò "${user.role || 'Thành viên'}". Theo quy định, chỉ Trưởng nhóm (Leader) mới có quyền tạo sự kiện mới.`;
-                DOM.createEventFeedback.classList.add("is-error");
-                return;
-            }
-
-            // 3. Đảm bảo workspaceId khớp chính xác với my_workspace_id() trong database
-            let wsId = user.workspaceId;
-            if (!wsId) {
-                const { data: tm } = await client
-                    .from("team_members")
-                    .select("workspace_id, account_role")
-                    .eq("user_id", user.id)
-                    .maybeSingle();
-                if (tm?.workspace_id) {
-                    wsId = tm.workspace_id;
-                    user.workspaceId = wsId;
-                    if (tm.account_role === "leader") user.isLeader = true;
-                }
-            }
-
-            if (!wsId) {
-                try {
-                    const { data: createdWsId } = await client.rpc("ensure_my_workspace");
-                    if (createdWsId) {
-                        wsId = createdWsId;
-                        user.workspaceId = wsId;
-                        user.isLeader = true;
-                        user.role = "Trưởng nhóm";
-                    }
-                } catch (e) {
-                    console.warn("Lỗi tự cấp workspace:", e);
-                }
-            }
-
-            if (!wsId) {
-                DOM.createEventFeedback.textContent = `Tài khoản (${user.email || user.id}) chưa được gán vào Không gian làm việc (Workspace). Vui lòng kiểm tra bảng team_members.`;
-                DOM.createEventFeedback.classList.add("is-error");
-                return;
-            }
-
-            // 4. Kiểm tra quy tắc nghiệp vụ: Mỗi workspace chỉ được có tối đa 1 sự kiện active
-            const { data: ongoingEvents } = await client
+            const { data: existingEvents, error: listError } = await client
                 .from("events")
-                .select("event_id, event_label, status")
-                .eq("workspace_id", wsId)
-                .eq("status", "active");
+                .select("event_id");
+            if (listError) throw listError;
 
-            if (ongoingEvents && ongoingEvents.length > 0) {
-                DOM.createEventFeedback.textContent = `Không thể tạo thêm sự kiện vì Workspace đang có sự kiện đang diễn ra: "${ongoingEvents[0].event_label}". Vui lòng hoàn tất sự kiện hiện tại trước.`;
-                DOM.createEventFeedback.classList.add("is-error");
-                return;
-            }
-
-            // 5. Chuẩn bị payload đúng chuẩn RLS: workspace_id phải khớp với my_workspace_id(), status là draft
+            const highestEventNumber = (existingEvents || []).reduce((highest, item) => {
+                const match = String(item.event_id || "").match(/(\d+)$/);
+                return match ? Math.max(highest, Number(match[1])) : highest;
+            }, 0);
+            const eventId = `EVT_${String(highestEventNumber + 1).padStart(2, "0")}`;
             const eventPayload = {
-                workspace_id: wsId,
+                event_id: eventId,
                 event_label: eventName,
+                event_category: null,
                 category_note: description || null,
-                status: "draft",
-                is_completed: false
-            };
-
-            console.log("[CreateEvent] Submitting payload:", eventPayload, "user:", user);
-
-            // Bước 1: Thực hiện chèn bản ghi vào bảng events mà KHÔNG đính kèm .select()
-            // Giải thích: Supabase mặc định nếu dùng .select() sẽ sinh ra mệnh đề RETURNING *.
-            // Trong PostgreSQL RLS, RETURNING * sẽ ép kiểm tra chính sách SELECT (can_read_event)
-            // ngay trên dòng uncommitted của statement hiện tại, dẫn tới vi phạm RLS SELECT.
-            let { error: insertError } = await client
-                .from("events")
-                .insert(eventPayload);
-
-            // Dự phòng: Nếu DB cũ chưa có trigger sinh mã (báo thiếu event_id), sinh mã dự phòng rồi thử lại
-            if (insertError && String(insertError.message || "").toLowerCase().includes("event_id")) {
-                const { data: existingEvents } = await client
-                    .from("events")
-                    .select("event_id");
-                const highestEventNumber = (existingEvents || []).reduce((highest, item) => {
-                    const match = String(item.event_id || "").match(/(\d+)$/);
-                    return match ? Math.max(highest, Number(match[1])) : highest;
-                }, 0);
-                eventPayload.event_id = `EVT_${String(highestEventNumber + 1).padStart(2, "0")}`;
-                const retry = await client
-                    .from("events")
-                    .insert(eventPayload);
-                insertError = retry.error;
-            }
-
-            if (insertError) {
-                console.error("[CreateEvent] Supabase insert error details:", insertError);
-                throw insertError;
-            }
-
-            // Bước 2: Sau khi INSERT thành công và được commit vào DB, ta SELECT lại bản ghi vừa tạo
-            const { data: createdEvents } = await client
-                .from("events")
-                .select("*")
-                .eq("workspace_id", wsId)
-                .order("event_id", { ascending: false })
-                .limit(1);
-
-            let createdEvent = createdEvents?.[0] || {
-                event_id: eventPayload.event_id || "EVT_01",
-                event_label: eventPayload.event_label,
-                workspace_id: wsId,
+                n_tasks: 0,
+                first_on_air_date: startDate,
+                last_on_air_date: endDate,
+                is_completed: false,
+                workspace_id: state.workspaceId,
                 status: "draft"
             };
+            let createdEvent;
+            if (attachmentFile) {
+                const safeFileName = attachmentFile.name
+                    .replace(/[\\/\u0000-\u001f]/g, "_")
+                    .slice(-160);
+                const storagePath =
+                    `${state.workspaceId}/${eventId}/${crypto.randomUUID()}-${safeFileName}`;
+                const { error: uploadError } = await client
+                    .storage
+                    .from(EVENT_ATTACHMENT_BUCKET)
+                    .upload(storagePath, attachmentFile, {
+                        cacheControl: "3600",
+                        contentType: attachmentFile.type || "application/octet-stream",
+                        upsert: false
+                    });
+                if (uploadError) throw uploadError;
+                uploadedFilePath = storagePath;
 
-            window.GroqService.eventsCache = null;
-            window.GroqService.setActiveEventId(createdEvent.event_id);
+                const { data, error: createError } = await client.rpc(
+                    "create_event_with_attachment",
+                    {
+                        p_event_id: eventId,
+                        p_event_label: eventName,
+                        p_category_note: description || null,
+                        p_first_on_air_date: startDate,
+                        p_last_on_air_date: endDate,
+                        p_file_name: attachmentFile.name,
+                        p_storage_path: storagePath,
+                        p_file_type: attachmentFile.type || "application/octet-stream",
+                        p_file_size: attachmentFile.size
+                    }
+                );
+                if (createError) throw createError;
+                createdEvent = data;
+                uploadedFilePath = "";
+            } else {
+                const { data, error: insertError } = await client
+                    .from("events")
+                    .insert(eventPayload)
+                    .select("event_id, event_label, event_category, category_note, n_tasks, first_on_air_date, last_on_air_date, is_completed, status")
+                    .single();
+                if (insertError) throw insertError;
+                createdEvent = data;
+            }
+
+            window.GeminiService.eventsCache = null;
+            window.GeminiService.setActiveEventId(createdEvent.event_id);
             state.activeEvent = createdEvent;
             state.conversationId = null;
             state.messages = [];
@@ -1033,12 +954,26 @@ function initializeCreateEventModal() {
             `;
 
             DOM.createEventModal.hidden = true;
-            DOM.createEventForm.reset();
+            resetCreateEventForm();
             await initializeEventSelector();
             DOM.messageInput?.focus();
         } catch (error) {
             console.error("Không thể tạo sự kiện:", error);
-            DOM.createEventFeedback.textContent = `Không thể tạo sự kiện: ${error.message}`;
+            let message = `Không thể tạo sự kiện: ${error.message}`;
+            if (uploadedFilePath) {
+                try {
+                    const { error: cleanupError } = await client
+                        .storage
+                        .from(EVENT_ATTACHMENT_BUCKET)
+                        .remove([uploadedFilePath]);
+                    if (cleanupError) {
+                        message += ` Không thể dọn tệp tải lên tạm thời: ${cleanupError.message}`;
+                    }
+                } catch (cleanupError) {
+                    message += ` Không thể dọn tệp tải lên tạm thời: ${cleanupError.message}`;
+                }
+            }
+            DOM.createEventFeedback.textContent = message;
             DOM.createEventFeedback.classList.add("is-error");
         } finally {
             DOM.submitCreateEvent.disabled = false;
@@ -1063,236 +998,42 @@ function initializeCreateEventModal() {
    12. FILE UPLOAD
 ========================================= */
 
-function renderComposerAttachments() {
-    const list = DOM.attachmentPreviewList;
-    if (!list) return;
-
-    list.innerHTML = "";
-    list.hidden = state.pendingAttachments.length === 0;
-    if (state.pendingAttachments.length === 0) return;
-
-    state.pendingAttachments.forEach(att => {
-        const card = document.createElement("div");
-        card.className = "attachment-card";
-        if (att.status === "parsing") card.classList.add("is-parsing");
-        if (att.status === "error") card.classList.add("is-error");
-
-        if (att.kind === "image" && (att.thumbnailUrl || att.imageDataUrl) && att.status !== "error") {
-            card.classList.add("is-image");
-            const img = document.createElement("img");
-            img.className = "attachment-thumb";
-            img.src = att.thumbnailUrl || att.imageDataUrl;
-            img.alt = att.name || "Hình ảnh đính kèm";
-
-            const caption = document.createElement("span");
-            caption.className = "attachment-image-caption";
-            caption.textContent = att.name || "Hình ảnh";
-
-            card.append(img, caption);
-        } else {
-            const meta = window.FileParser?.getVisualMeta
-                ? window.FileParser.getVisualMeta(att.ext, att.kind)
-                : { badgeText: (att.ext || "FILE").toUpperCase(), badgeClass: "badge-text", typeLabel: "Tệp" };
-
-            const badge = document.createElement("span");
-            badge.className = `attachment-badge ${meta.badgeClass}`;
-            badge.textContent = meta.badgeText;
-
-            const info = document.createElement("div");
-            info.className = "attachment-info";
-
-            const nameEl = document.createElement("span");
-            nameEl.className = "attachment-name";
-            nameEl.textContent = att.name || "Tệp đính kèm";
-
-            const metaEl = document.createElement("span");
-            metaEl.className = "attachment-meta";
-            if (att.status === "parsing") {
-                metaEl.textContent = "Đang đọc...";
-            } else if (att.status === "error") {
-                metaEl.textContent = att.errorMessage || "Lỗi đọc tệp";
-            } else {
-                const sizeStr = window.FileParser?.formatBytes ? window.FileParser.formatBytes(att.size) : "";
-                metaEl.textContent = att.pageCount ? `${sizeStr} • ${att.pageCount} trang` : (sizeStr || meta.typeLabel);
-            }
-
-            info.append(nameEl, metaEl);
-            card.append(badge, info);
-        }
-
-        const removeBtn = document.createElement("button");
-        removeBtn.type = "button";
-        removeBtn.className = "attachment-remove";
-        removeBtn.setAttribute("aria-label", `Xóa ${att.name || "tệp"}`);
-        removeBtn.title = "Xóa tệp";
-        removeBtn.textContent = "×";
-        removeBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            state.pendingAttachments = state.pendingAttachments.filter(item => item.id !== att.id);
-            renderComposerAttachments();
-        });
-
-        card.title = att.errorMessage ? `${att.name}: ${att.errorMessage}` : (att.name || "Tệp đính kèm");
-        card.appendChild(removeBtn);
-        list.appendChild(card);
-    });
-}
-
-async function handleSelectedFiles(fileList) {
-    if (!fileList || fileList.length === 0) return;
-
-    if (!window.FileParser || typeof window.FileParser.parseFile !== "function") {
-        alert("Trình đọc tệp đính kèm chưa sẵn sàng. Vui lòng tải lại trang.");
-        return;
-    }
-
-    const maxFiles = window.FileParser.MAX_FILES_PER_MESSAGE || 5;
-    const availableSlots = maxFiles - state.pendingAttachments.length;
-    if (availableSlots <= 0) {
-        alert(`Mỗi tin nhắn chỉ đính kèm tối đa ${maxFiles} tệp.`);
-        return;
-    }
-
-    let files = Array.from(fileList);
-    if (files.length > availableSlots) {
-        alert(`Chỉ có thể thêm tối đa ${availableSlots} tệp nữa (giới hạn ${maxFiles} tệp/tin nhắn).`);
-        files = files.slice(0, availableSlots);
-    }
-
-    const pendingPairs = files.map(file => {
-        const ext = window.FileParser.getExtension(file.name, file.type);
-        const placeholder = {
-            id: `pending_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-            name: file.name || "Tệp đính kèm",
-            size: file.size || 0,
-            mimeType: file.type || "",
-            ext,
-            kind: (file.type && file.type.startsWith("image/")) ? "image" : "document",
-            status: "parsing"
-        };
-        state.pendingAttachments.push(placeholder);
-        return { placeholder, file };
-    });
-
-    renderComposerAttachments();
-
-    await Promise.all(pendingPairs.map(async ({ placeholder, file }) => {
-        try {
-            const parsed = await window.FileParser.parseFile(file);
-            Object.assign(placeholder, parsed, { id: placeholder.id, status: "ready", errorMessage: null });
-        } catch (err) {
-            placeholder.status = "error";
-            placeholder.errorMessage = err.message || "Không thể đọc tệp.";
-        }
-        renderComposerAttachments();
-    }));
-
-    DOM.messageInput?.focus();
-}
-
 function initializeFileUpload() {
-    if (DOM.fileInput && window.FileParser?.ACCEPT_STRING) {
-        DOM.fileInput.setAttribute("accept", window.FileParser.ACCEPT_STRING);
-    }
-
-    DOM.attachButton?.addEventListener("click", () => {
-        DOM.fileInput?.click();
+    DOM.attachButton.addEventListener("click", () => {
+        DOM.fileInput.click();
     });
 
-    DOM.fileInput?.addEventListener("change", async () => {
-        const files = DOM.fileInput.files;
-        if (files && files.length > 0) {
-            await handleSelectedFiles(files);
-        }
+    DOM.fileInput.addEventListener("change", async () => {
+        const file = DOM.fileInput.files[0];
+        if (!file) return;
+
+        alert(`Đã chọn tệp: ${file.name}. Tính năng gửi kèm tệp cho Gemini Flash sẽ được tích hợp trong bản cập nhật tới.`);
         DOM.fileInput.value = "";
     });
-
-    // Kéo thả nhiều tệp trực tiếp vào khung chat / ô nhập
-    const dropTarget = DOM.chatPanel || DOM.chatForm;
-    if (dropTarget) {
-        let dragDepth = 0;
-
-        dropTarget.addEventListener("dragenter", event => {
-            if (!event.dataTransfer?.types?.includes("Files")) return;
-            event.preventDefault();
-            dragDepth += 1;
-            dropTarget.classList.add("drag-over");
-        });
-
-        dropTarget.addEventListener("dragover", event => {
-            if (!event.dataTransfer?.types?.includes("Files")) return;
-            event.preventDefault();
-            event.dataTransfer.dropEffect = "copy";
-        });
-
-        dropTarget.addEventListener("dragleave", () => {
-            dragDepth = Math.max(0, dragDepth - 1);
-            if (dragDepth === 0) {
-                dropTarget.classList.remove("drag-over");
-            }
-        });
-
-        dropTarget.addEventListener("drop", async event => {
-            event.preventDefault();
-            dragDepth = 0;
-            dropTarget.classList.remove("drag-over");
-
-            const files = event.dataTransfer?.files;
-            if (files && files.length > 0) {
-                await handleSelectedFiles(files);
-            }
-        });
-    }
 }
 
 
 /* =========================================
-   13. GROQ KEY CONFIGURATION BUTTON
+   13. GEMINI KEY CONFIGURATION BUTTON
 ========================================= */
 
 function initializeKeyConfigButton() {
     const btn = DOM.keyConfigBtn;
     if (!btn) return;
     const statusText = DOM.keyStatusText;
-    const groqService = window.GroqService;
-    const geminiService = window.GeminiService;
 
     function updateLabel() {
         if (!statusText) return;
-        const hasGroq = groqService?.hasApiKey();
-        const hasGemini = geminiService?.hasApiKey();
-        if (hasGroq && hasGemini) {
-            statusText.textContent = "AI Keys (Groq & Gemini)";
-        } else if (hasGroq) {
-            statusText.textContent = "Groq OK (Thêm Gemini)";
-        } else if (hasGemini) {
-            statusText.textContent = "Gemini OK (Thêm Groq)";
-        } else {
-            statusText.textContent = "Cấu hình AI Key";
-        }
+        const hasKey = window.GeminiService?.hasApiKey();
+        statusText.textContent = hasKey ? "Đổi Gemini Key" : "Nhập Gemini Key";
     }
 
     updateLabel();
 
     btn?.addEventListener("click", async () => {
-        const choice = prompt(
-            "Chọn AI Provider muốn cấu hình API Key:\n" +
-            "1: Groq API Key (Chính - Llama 3.3 / Qwen 2.5)\n" +
-            "2: Google Gemini API Key (Dự phòng khi Groq hết token)\n\n" +
-            "Nhập 1 hoặc 2:",
-            "1"
-        );
-
-        if (choice === "2") {
-            const key = await geminiService?.requestApiKey();
-            if (key) {
-                alert("Đã cập nhật Google Gemini API Key thành công!");
-            }
-        } else if (choice === "1") {
-            const key = await groqService?.requestApiKey();
-            if (key) {
-                alert("Đã cập nhật Groq API Key thành công!");
-            }
+        const key = await window.GeminiService?.requestApiKey();
+        if (key) {
+            alert("Đã cập nhật Gemini API Key thành công!");
         }
         updateLabel();
     });
@@ -1305,9 +1046,11 @@ function initializeKeyConfigButton() {
 
 function updateEventCardUI(event) {
     if (!event || !DOM.activeEventCard) return;
-    const isCompleted = event.is_completed === true;
-    const userRole = String(state.currentUser?.role || "").toLowerCase();
-    const isLeader = userRole === "leader" || userRole.includes("trưởng nhóm");
+    const isCompleted = event.is_completed === true ||
+        String(event.status || "").toLowerCase() === "completed";
+    const isCurrentEvent = !isCompleted && String(event.status || "").toLowerCase() === "active";
+    DOM.activeEventCard.classList.toggle("is-not-current", !isCurrentEvent);
+    const isLeader = canCreateEvent();
 
     if (DOM.activeEventName) {
         DOM.activeEventName.textContent = `${event.event_label} (${event.event_id})`;
@@ -1340,7 +1083,52 @@ function updateEventCardUI(event) {
     }
 
     DOM.activeEventCard.style.display = "flex";
+    renderActiveEventAttachments(event);
     initializeIcons();
+}
+
+async function renderActiveEventAttachments(event) {
+    const container = DOM.activeEventAttachments;
+    if (!container) return;
+
+    container.replaceChildren();
+    container.hidden = true;
+    if (!event?.event_id || !window.supabaseClient) return;
+
+    try {
+        const { data: attachments, error } = await window.supabaseClient
+            .from("event_attachments")
+            .select("file_name, storage_path")
+            .eq("event_id", event.event_id)
+            .order("created_at", { ascending: false });
+        if (error) throw error;
+        if (state.activeEvent?.event_id !== event.event_id) return;
+
+        const links = await Promise.all((attachments || []).map(async attachment => {
+            const { data, error: signedUrlError } = await window.supabaseClient
+                .storage
+                .from(EVENT_ATTACHMENT_BUCKET)
+                .createSignedUrl(attachment.storage_path, 3600);
+            if (signedUrlError) throw signedUrlError;
+            if (!data?.signedUrl) {
+                throw new Error(`Không tạo được liên kết cho tệp ${attachment.file_name}.`);
+            }
+
+            const link = document.createElement("a");
+            link.className = "active-event-attachment";
+            link.href = data.signedUrl;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = attachment.file_name;
+            return link;
+        }));
+
+        if (state.activeEvent?.event_id !== event.event_id) return;
+        container.replaceChildren(...links);
+        container.hidden = links.length === 0;
+    } catch (error) {
+        console.error("Không thể tải tệp đính kèm sự kiện:", error);
+    }
 }
 
 async function completeActiveEvent() {
@@ -1354,15 +1142,11 @@ async function completeActiveEvent() {
     button.textContent = "Đang cập nhật...";
 
     try {
-        const updatePayload = { is_completed: true };
-        if (event.status === "active") {
-            updatePayload.status = "finished";
-        }
         const { data, error } = await window.supabaseClient
             .from("events")
-            .update(updatePayload)
+            .update({ is_completed: true })
             .eq("event_id", event.event_id)
-            .select("event_id, is_completed, status")
+            .select("event_id, is_completed")
             .maybeSingle();
 
         if (error) throw error;
@@ -1371,17 +1155,12 @@ async function completeActiveEvent() {
         }
 
         event.is_completed = true;
-        if (data.status) event.status = data.status;
-        const cachedEvents = await window.GroqService.getEventsList();
+        const cachedEvents = await window.GeminiService.getEventsList();
         const cachedEvent = cachedEvents.find(item => item.event_id === event.event_id);
-        if (cachedEvent) {
-            cachedEvent.is_completed = true;
-            if (data.status) cachedEvent.status = data.status;
-        }
+        if (cachedEvent) cachedEvent.is_completed = true;
 
-        // Preserve the active event for the ongoing chat. Update UI to reflect completion status.
-        updateEventCardUI(event);
-        renderActiveEventSelect(event);
+        window.GeminiService.setActiveEventId(null);
+        await initializeEventSelector();
     } catch (error) {
         console.error("Không thể hoàn tất sự kiện:", error);
         button.disabled = false;
@@ -1390,24 +1169,11 @@ async function completeActiveEvent() {
     }
 }
 
-function renderActiveEventSelect(activeEvent) {
-    if (!DOM.activeEventSelect) return;
-    if (!activeEvent) {
-        DOM.activeEventSelect.innerHTML = '<option value="">Không có sự kiện đang diễn ra</option>';
-        DOM.activeEventSelect.disabled = true;
-        return;
-    }
-
-    const suffix = window.AECPTAiUtils?.isEventFinished?.(activeEvent) ? "Đã hoàn tất" : "Đang tham gia";
-    DOM.activeEventSelect.innerHTML = `<option value="${escapeHTML(activeEvent.event_id)}" selected>${escapeHTML(activeEvent.event_label)} - ${escapeHTML(activeEvent.category_note ? activeEvent.category_note.slice(0, 35) + "…" : (activeEvent.event_category || activeEvent.event_id))} (${suffix})</option>`;
-    DOM.activeEventSelect.disabled = true;
-}
-
 async function initializeEventSelector() {
-    if (!window.GroqService) return;
+    if (!window.GeminiService) return;
 
     try {
-        const activeEvent = await window.GroqService.getOrDetectOngoingEvent();
+        const activeEvent = await window.GeminiService.getOrDetectOngoingEvent();
         state.activeEvent = activeEvent;
 
         if (activeEvent) {
@@ -1417,7 +1183,45 @@ async function initializeEventSelector() {
             if (DOM.noEventCard) DOM.noEventCard.style.display = "";
         }
 
-        renderActiveEventSelect(activeEvent);
+        if (DOM.activeEventSelect) {
+            const events = (await window.GeminiService.getEventsList())
+                .filter(event => event.is_completed !== true);
+            if (!events.length) {
+                DOM.activeEventSelect.innerHTML = '<option value="">Không có sự kiện nào</option>';
+                return;
+            }
+
+            DOM.activeEventSelect.innerHTML = "";
+            events.forEach(ev => {
+                const opt = document.createElement("option");
+                opt.value = ev.event_id;
+                opt.textContent = `${ev.event_label} - ${ev.category_note ? ev.category_note.slice(0, 35) + "…" : (ev.event_category || ev.event_id)}`;
+                if (activeEvent && ev.event_id === activeEvent.event_id) {
+                    opt.selected = true;
+                }
+                DOM.activeEventSelect.appendChild(opt);
+            });
+
+            DOM.activeEventSelect.onchange = async (e) => {
+                const chosenId = e.target.value;
+                const chosenEvent = events.find(ev => ev.event_id === chosenId);
+                if (!chosenEvent) return;
+
+                state.activeEvent = chosenEvent;
+                window.GeminiService.setActiveEventId(chosenId);
+                updateEventCardUI(chosenEvent);
+
+                // Thông báo trong khung chat về sự thay đổi sự kiện
+                const notifyMessage = {
+                    role: "assistant",
+                    content: `🔄 **Đã chuyển sang sự kiện:** **${chosenEvent.event_label}** (*${chosenEvent.category_note || chosenEvent.event_category}*).\n\n` +
+                             `📌 **Phạm vi bảo mật:** Gemini AI hiện **chỉ có quyền truy cập vào các công việc thuộc sự kiện này**.\n` +
+                             `🛡️ **Chống bịa đặt (Anti-Hallucination):** Mọi câu hỏi ngoài phạm vi sự kiện này sẽ bị từ chối trả lời chính xác theo nguyên tắc.`
+                };
+                state.messages.push(notifyMessage);
+                renderMessage(notifyMessage);
+            };
+        }
     } catch (err) {
         console.error("Lỗi khởi tạo sự kiện:", err);
     }
@@ -1429,35 +1233,32 @@ async function initializeEventSelector() {
 ========================================= */
 
 async function initializeDashboard() {
-    window._activeConversationId = null;
+    // Nạp thông tin người dùng
+    await loadUserInfo();
 
-    // 1. Khởi tạo ngay các tương tác giao diện và icon (không chờ mạng) để trang hiển thị tức thì
+    // Khởi tạo sự kiện đang diễn ra cho AI (Khóa dữ liệu 1 sự kiện)
+    await initializeEventSelector();
+
+    // Nạp lịch sử trò chuyện đã lưu
+    await loadDashboardChatHistory();
+    const conversationId = new URLSearchParams(location.search).get("conversation");
+    if (conversationId) openConversation(conversationId);
+
+    // Khởi tạo các sự kiện giao diện
     initializeChatEvents();
     initializeQuickActions();
     initializeCreateEventModal();
     initializeFileUpload();
     initializeKeyConfigButton();
+    DOM.toggleActiveEventDetails?.addEventListener("click", () => {
+        const isExpanded = DOM.toggleActiveEventDetails.getAttribute("aria-expanded") === "true";
+        DOM.toggleActiveEventDetails.setAttribute("aria-expanded", String(!isExpanded));
+        DOM.toggleActiveEventDetails.textContent = isExpanded ? "Mở rộng" : "Rút gọn";
+        const details = document.getElementById("activeEventDetails");
+        if (details) details.hidden = isExpanded;
+    });
     DOM.completeEventButton?.addEventListener("click", completeActiveEvent);
     initializeIcons();
-
-    // 2. Nạp thông tin người dùng
-    await loadUserInfo();
-
-    // 3. Chạy song song nạp sự kiện đang diễn ra và đồng bộ lịch sử chat để giảm tối đa thời gian chờ mạng
-    await Promise.all([
-        initializeEventSelector(),
-        loadChatHistory()
-    ]);
-
-    // 4. Mở cuộc trò chuyện được chọn từ sidebar ở trang khác (?conv=<id> hoặc ?conversation=<id>) nếu có
-    const urlParams = new URLSearchParams(window.location.search);
-    const convParam = urlParams.get("conv") || urlParams.get("conversation");
-    if (convParam) {
-        await openConversation(convParam);
-        if (window.history?.replaceState) {
-            window.history.replaceState({}, "", window.location.pathname);
-        }
-    }
 }
 
 document.addEventListener(

@@ -11,19 +11,25 @@ Mỗi file một nhiệm vụ:
     editing.py       delete_task
     conflicts.py     trùng giờ cùng người, chuyển sang Backup
     workhours.py     khung giờ làm việc cho deadline
+    workflow.py      nộp nháp, đợi feedback, tự chuyển sang cập nhật (không xử lý phân quyền)
+    display.py       dữ liệu bảng kế hoạch (số thứ tự 1,2,3, giờ nguyên, không cột đường găng)
     replan.py        replan, what_if
     llm_input.py     đọc và kiểm tra CSV từ LLM
 """
 from .alerts import Alert, check_deadline_alert
-from .assignment import AssignResult, assign_task
+from .assignment import AssignResult, assign_task, check_backups, improve_assignment
 from .availability import free_hours_between, weekly_free_hours
 from .deadlines import (DeadlineResult, apply_deadlines, check_on_air_consistency, compute_deadlines,
                         compute_deadlines_dynamic, compute_deadlines_fixed_days, fill_missing_on_air)
 from .conflicts import find_time_conflicts, resolve_with_backup
 from .dependency import DependencyResult, check_dependency, topo_layers
-from .editing import delete_task
-from .llm_input import call_ai_api, tasks_from_csv
-from .models import MAX_MEMBERS, MAX_TASKS, MIN_TASKS, VN_TZ, Member, Task
+from .display import plan_rows
+from .editing import add_task, delete_task, edit_task, renumber_tasks
+from .llm_input import NeedMoreInfo, build_ai_prompt, call_ai_api, missing_info, retry_message, tasks_from_csv
+from .members_input import ALL_ROLES, member_from_dict, normalize_roles
+from .models import MAX_MEMBERS, MAX_TASKS, MIN_TASKS, VN_TZ, Member, Task, format_hours, round_hours
 from .replan import Plan, replan, what_if
 from .timeline import Timeline, compute_timeline
 from .workhours import AVOID_SUNDAY, WORK_END, WORK_START, to_work_window
+from .workflow import (LABELS, WorkflowError, give_feedback, mark_done, start_task, submit_draft,
+                       submit_revision)

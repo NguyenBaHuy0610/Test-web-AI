@@ -109,15 +109,6 @@
                             </select>
                         </div>
 
-                        <div class="filter-field">
-                            <label for="taskSort">Sắp xếp theo</label>
-                            <select id="taskSort" name="sort">
-                                <option value="deadline_asc">Deadline gần nhất</option>
-                                <option value="deadline_desc">Deadline xa nhất</option>
-                                <option value="on_air_desc">Ngày lên sóng mới nhất</option>
-                            </select>
-                        </div>
-
                         <button type="button" id="resetTaskFilters" class="reset-filter-btn">
                             Xóa bộ lọc
                         </button>
@@ -218,11 +209,56 @@
                 <span class="team-deadline-icon"><i data-lucide="calendar-clock"></i></span>
                 <div>
                     <h2 id="teamDeadlineHeading">Công việc nhóm sắp đến hạn</h2>
-                    <p>Công việc chưa hoàn thành có deadline trong hôm nay và 3 ngày tới.</p>
+                    <p>Công việc chưa hoàn thành có deadline trong <span id="teamDeadlineDaysLabel">3</span> ngày tới (tính cả hôm nay).</p>
                 </div>
                 <strong class="team-deadline-count" id="teamDeadlineCount">0</strong>
             </div>
+            <div class="team-deadline-controls">
+                <label class="team-deadline-range">
+                    <span>Lọc trong</span>
+                    <input id="teamDeadlineDays" type="number" min="0" step="1" value="3"
+                        aria-label="Lọc công việc sắp đến hạn trong bao nhiêu ngày">
+                    <span>ngày tới</span>
+                </label>
+                <label class="team-deadline-select-all">
+                    <input type="checkbox" id="selectAllTeamDeadlineTasks">
+                    <span>Chọn tất cả</span>
+                </label>
+                <button type="button" class="team-deadline-remind-btn" id="remindSelectedTeamTasks" disabled>
+                    <i data-lucide="bell"></i>
+                    <span>Nhắc task đã chọn</span>
+                </button>
+            </div>
             <div class="team-deadline-list" id="teamDeadlineList"></div>
+            <p class="team-deadline-feedback" id="teamDeadlineFeedback" role="status" aria-live="polite" hidden></p>
+        </section>
+
+
+        <section class="task-filter-section">
+            <div class="filter-toolbar">
+                <div class="sort-container">
+
+                    <label for="taskSort">
+                        <i data-lucide="list-filter"></i>
+                    </label>
+
+                    <select id="taskSort" name="sort">
+                        <option value="deadline_asc">
+                            Deadline gần nhất
+                        </option>
+
+                        <option value="deadline_desc">
+                            Deadline xa nhất
+                        </option>
+
+                        <option value="on_air_desc">
+                            Ngày lên sóng mới nhất
+                        </option>
+                    </select>
+
+                </div>
+
+            </div>
         </section>
 
 
@@ -395,14 +431,6 @@
 
             <button type="button"
                     class="btn btn-primary"
-                    id="viewFullTaskBtn">
-
-                Xem chi tiết
-
-            </button>
-
-            <button type="button"
-                    class="btn btn-secondary"
                     id="openUpdateProgress">
 
                 Cập nhật trạng thái
@@ -440,7 +468,7 @@
                 </h2>
 
                 <p>
-                    Cập nhật trạng thái công việc được giao cho bạn.
+                    Trưởng nhóm cập nhật trạng thái cho tất cả phân công của công việc.
                 </p>
             </div>
 
@@ -528,9 +556,9 @@
      JAVASCRIPT
 =================================== -->
 
+<script src="../js/sidebar.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../js/supabase.js"></script>
-<script src="../js/sidebar.js?v=2.3"></script>
 <script src="../js/task-comments.js"></script>
 <script src="../js/task-list.js"></script>
 

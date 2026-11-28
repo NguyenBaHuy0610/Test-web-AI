@@ -22,12 +22,17 @@
     overdue: $("#overdueTasksCount"), overdueTabCount: $("#overdueTasksTabCount"),
     overdueCard: $("#overdueTasksCard"), overdueTab: $("#overdueTasksTab"),
     teamDeadlineAlert: $("#teamDeadlineAlert"), teamDeadlineCount: $("#teamDeadlineCount"),
-    teamDeadlineList: $("#teamDeadlineList"),
+    teamDeadlineList: $("#teamDeadlineList"), teamDeadlineDays: $("#teamDeadlineDays"),
+    teamDeadlineDaysLabel: $("#teamDeadlineDaysLabel"),
+    selectAllTeamDeadlineTasks: $("#selectAllTeamDeadlineTasks"),
+    remindSelectedTeamTasks: $("#remindSelectedTeamTasks"),
+    teamDeadlineFeedback: $("#teamDeadlineFeedback"),
     resultInfo: $("#taskResultInfo"), tbody: $("#taskTableBody"),
     tableInfo: $("#taskTableInfo"), previous: $("#previousPage"),
     next: $("#nextPage"), pageLabel: $("#currentPageLabel"),
+    pageNote: $(".page-note"),
     detailModal: $("#taskDetailModal"), detailTitle: $("#detailDrawerTitle"),
-    detail: $("#taskDetailContent"), viewFull: $("#viewFullTaskBtn"),
+    detail: $("#taskDetailContent"),
     updateButton: $("#openUpdateProgress"), progressModal: $("#updateProgressModal"),
     progressTitle: $("#progressTaskTitle"), progressGroup: $("#progressTaskGroup"),
     form: $("#updateProgressForm"), status: $("#taskStatusInput")
@@ -36,14 +41,20 @@
   const state = {
     db: null, memberId: null, tasks: [], filtered: [], memberNames: new Map(), memberEmails: new Map(),
     group: "", status: "all", overdueOnly: false, isTeamLeader: false,
-    page: 1, selected: null, detailHistory: []
+    currentUser: null, currentUserId: null, membershipWorkspaceId: null,
+    accountRole: "",
+    workspaceMemberIds: new Set(), workspaceMentionUsers: new Map(), workspaceDepartments: new Map(),
+    page: 1, selected: null, detailHistory: [], selectedDeadlineTaskIds: new Set(),
+    deadlineWindowDays: 3, commentRequestId: 0, commentRows: [],
+    replyParentId: null, selectedCommentMentions: []
   };
 
   const STATUS = {
     not_started: "Chưa bắt đầu",
     in_progress: "Đang thực hiện",
     pending_review: "Chờ duyệt",
-    completed: "Đã hoàn thành"
+    completed: "Đã hoàn thành",
+    cancelled: "Đã hủy"
   };
 
   function client() {
@@ -185,6 +196,18 @@
     return groups[normalized] || normalized;
   }
 
+  function formatFunctionGroup(value) {
+    const normalized = normalizeFunctionGroup(value);
+    const labels = {
+      edit: "Edit",
+      design: "Design",
+      content: "Content",
+      tech: "Tech",
+      photo: "Photo"
+    };
+    return labels[normalized] || String(value || "").trim();
+  }
+
   function publicationStatus(task) {
     const posted = task.post_done === true ? "Đã đăng" :
       task.post_done === false ? "Chưa đăng" : "Chưa rõ trạng thái";
@@ -204,16 +227,15 @@
 
   function taskStatus(task) {
     const list = (task.assignments || []).filter(a => a.member_id);
-    if (!list.length) return "not_started";
+    if (!list.length) return task.status || "not_started";
     if (list.every(a => assignmentStatus(a) === "completed")) return "completed";
     if (list.some(a => assignmentStatus(a) === "in_progress")) return "in_progress";
     if (list.some(a => assignmentStatus(a) === "pending_review")) return "pending_review";
     return "not_started";
   }
 
-  function daysUntilDeadline(task, now = new Date()) {
-    if (task.is_cancelled === true || taskStatus(task) === "completed" ||
-        !(task.assignments || []).some(assignment => assignment.member_id)) return null;
+  function daysUntilDeadline(task, now = new Date(), windowDays = state.deadlineWindowDays) {
+    if (task.is_cancelled === true || taskStatus(task) === "completed") return null;
 
     const timestamp = String(task.package_deadline_at || "");
     const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(timestamp)
@@ -234,7 +256,7 @@
 
       const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
       const daysUntil = Math.floor((dueDate.getTime() - today) / 86400000);
-      return daysUntil >= 0 && daysUntil <= 3 ? daysUntil : null;
+      return daysUntil >= 0 && daysUntil <= windowDays ? daysUntil : null;
     }
 
     const value = timestamp ||
@@ -247,7 +269,7 @@
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const dueDay = new Date(dueAt.getFullYear(), dueAt.getMonth(), dueAt.getDate());
     const daysUntil = Math.floor((dueDay.getTime() - today.getTime()) / 86400000);
-    return daysUntil >= 0 && daysUntil <= 3 ? daysUntil : null;
+    return daysUntil >= 0 && daysUntil <= windowDays ? daysUntil : null;
   }
 
   function renderTeamDeadlines() {
@@ -263,6 +285,22 @@
           .localeCompare(String(b.task.package_deadline_at || b.task.package_deadline_date || "")));
 
     text(dom.teamDeadlineCount, upcoming.length);
+    text(dom.teamDeadlineDaysLabel, state.deadlineWindowDays);
+    const visibleTaskIds = new Set(upcoming.map(({ task }) => String(task.task_id)));
+    state.selectedDeadlineTaskIds = new Set(
+      [...state.selectedDeadlineTaskIds].filter(taskId => visibleTaskIds.has(taskId))
+    );
+    if (dom.selectAllTeamDeadlineTasks) {
+      const selectedCount = upcoming.filter(({ task }) =>
+        state.selectedDeadlineTaskIds.has(String(task.task_id))
+      ).length;
+      dom.selectAllTeamDeadlineTasks.checked = upcoming.length > 0 && selectedCount === upcoming.length;
+      dom.selectAllTeamDeadlineTasks.indeterminate = selectedCount > 0 && selectedCount < upcoming.length;
+      dom.selectAllTeamDeadlineTasks.disabled = upcoming.length === 0;
+    }
+    if (dom.remindSelectedTeamTasks) {
+      dom.remindSelectedTeamTasks.disabled = state.selectedDeadlineTaskIds.size === 0;
+    }
     if (!upcoming.length) {
       dom.teamDeadlineList.innerHTML =
         '<p class="team-deadline-empty">Chưa có công việc nhóm sắp đến hạn.</p>';
@@ -274,17 +312,122 @@
       const members = [...new Set(task.assignments
         .filter(assignment => assignment.member_id)
         .map(assignment => memberLabel(assignment.member_id)))];
-      return `<button type="button" class="team-deadline-item" data-team-deadline-task="${esc(task.task_id)}">
-        <span class="team-deadline-task-info">
-          <strong>${esc(task.task_title || task.submission_label || task.task_id)}</strong>
-          <small>${esc(groups.join(", ") || "Chưa phân nhóm")} · ${esc(members.join(", ") || "Chưa phân công")}</small>
-        </span>
-        <span class="team-deadline-task-due">
-          <strong>${esc(deadline(task))}</strong>
-          <small>${esc(STATUS[taskStatus(task)])}</small>
-        </span>
-      </button>`;
+      const taskId = String(task.task_id);
+      return `<div class="team-deadline-item">
+        <input type="checkbox" class="team-deadline-checkbox" data-select-deadline-task="${esc(taskId)}"
+          aria-label="Chọn ${esc(task.task_title || task.submission_label || task.task_id)}"
+          ${state.selectedDeadlineTaskIds.has(taskId) ? "checked" : ""}>
+        <button type="button" class="team-deadline-task-button" data-team-deadline-task="${esc(taskId)}">
+          <span class="team-deadline-task-info">
+            <strong>${esc(task.task_title || task.submission_label || task.task_id)}</strong>
+            <small>${esc(groups.join(", ") || "Chưa phân nhóm")} · ${esc(members.join(", ") || "Chưa phân công")}</small>
+          </span>
+          <span class="team-deadline-task-due">
+            <strong>${esc(deadline(task))}</strong>
+            <small>${esc(STATUS[taskStatus(task)])}</small>
+          </span>
+        </button>
+      </div>`;
     }).join("");
+  }
+
+  function setDeadlineFeedback(message, isError = false) {
+    if (!dom.teamDeadlineFeedback) return;
+    dom.teamDeadlineFeedback.textContent = message;
+    dom.teamDeadlineFeedback.hidden = !message;
+    dom.teamDeadlineFeedback.classList.toggle("is-error", isError);
+  }
+
+  async function remindSelectedTasks() {
+    const selectedIds = [...state.selectedDeadlineTaskIds];
+    if (!state.isTeamLeader || !selectedIds.length) return;
+
+    dom.remindSelectedTeamTasks.disabled = true;
+    setDeadlineFeedback("Đang gửi nhắc nhở...");
+    try {
+      const selectedTasks = state.tasks.filter(task =>
+        selectedIds.includes(String(task.task_id))
+      );
+      const authorName = state.memberNames.get(String(state.memberId)) ||
+        state.currentUser?.user_metadata?.full_name ||
+        state.currentUser?.email ||
+        "Trưởng nhóm";
+      const recipientsByTaskAndEmail = new Map();
+      let missingEmailCount = 0;
+
+      selectedTasks.forEach(task => {
+        const title = task.task_title || task.submission_label || task.task_id;
+        const memberIds = [...new Set(task.assignments
+          .map(assignment => String(assignment.member_id || ""))
+          .filter(Boolean))];
+        memberIds.forEach(memberId => {
+          const email = String(state.memberEmails.get(memberId) || "").trim();
+          if (!email) {
+            missingEmailCount++;
+            return;
+          }
+          const key = `${task.task_id}:${email.toLowerCase()}`;
+          if (recipientsByTaskAndEmail.has(key)) return;
+          recipientsByTaskAndEmail.set(key, {
+            email,
+            name: state.memberNames.get(memberId) || email,
+            author_name: authorName,
+            task_title: title,
+            content: `Trưởng nhóm ${authorName} nhắc bạn: công việc sắp đến hạn vào ${deadline(task)}.`,
+            task_id: String(task.task_id)
+          });
+        });
+      });
+
+      const recipients = [...recipientsByTaskAndEmail.values()];
+      if (!recipients.length) {
+        if (missingEmailCount) {
+          throw new Error("Các thành viên được giao chưa có email trong hồ sơ.");
+        }
+        throw new Error("Các task đã chọn chưa có thành viên được phân công.");
+      }
+
+      const { data, error } = await state.db.functions.invoke("send-comment-notification", {
+        body: { recipients }
+      });
+      if (error) {
+        let message = error.message || "Không thể gọi dịch vụ gửi nhắc.";
+        if (error.context instanceof Response) {
+          const response = await error.context.clone().json().catch(() => null);
+          if (typeof response?.error === "string") message = response.error;
+        }
+        throw new Error(message);
+      }
+
+      const sentCount = Number(data?.sent_count);
+      const failedCount = Number(data?.failed_count || 0);
+      if (!Number.isSafeInteger(sentCount) || sentCount < 0 ||
+          !Number.isSafeInteger(failedCount) || failedCount < 0) {
+        throw new Error("Dịch vụ gửi nhắc trả về kết quả không hợp lệ.");
+      }
+      if (sentCount === 0 && failedCount === 0) {
+        throw new Error("Dịch vụ không xác nhận email nhắc nào đã được gửi.");
+      }
+
+      if (sentCount > 0) {
+        state.selectedDeadlineTaskIds.clear();
+        renderTeamDeadlines();
+      }
+      const resultMessage = failedCount
+        ? `Đã gửi ${sentCount}/${recipients.length} email nhắc task; ${failedCount} email gửi thất bại.`
+        : `Đã gửi ${sentCount} email nhắc task đến thành viên được giao.`;
+      const skippedMessage = missingEmailCount
+        ? ` Bỏ qua ${missingEmailCount} thành viên chưa có email.`
+        : "";
+      setDeadlineFeedback(`${resultMessage}${skippedMessage}`, failedCount > 0);
+    } catch (error) {
+      console.error("[task-list] Không thể gửi nhắc task:", error);
+      setDeadlineFeedback(`Không thể gửi nhắc task: ${error.message || "Lỗi không xác định."}`, true);
+    } finally {
+      if (dom.remindSelectedTeamTasks) {
+        dom.remindSelectedTeamTasks.disabled = state.selectedDeadlineTaskIds.size === 0;
+      }
+    }
   }
 
   function statusHTML(status, label = STATUS[status] || STATUS.not_started) {
@@ -307,23 +450,31 @@
 
   async function loadData() {
     showMessage("Đang tải danh sách công việc...");
-    const [tasksResult, assignmentsResult, membersResult, eventsResult] = await Promise.all([
+    const workspaceMembersQuery = state.membershipWorkspaceId
+      ? state.db.from("team_members").select("member_id, user_id, account_role")
+        .eq("workspace_id", state.membershipWorkspaceId)
+      : Promise.resolve({ data: [], error: null });
+    const [tasksResult, assignmentsResult, membersResult, eventsResult, workspaceMembersResult] = await Promise.all([
       state.db.from("tasks").select(`
-        task_id, task_no, event_id, task_title, task_type, submission_label,
+        task_id, task_no, event_id, task_title, task_type, submission_label, status,
         description, on_air_date, on_air_time, on_air_at,
         package_deadline_date, package_deadline_time, package_deadline_at,
-        posted_on_main_page, post_method, is_cancelled, post_done, data_quality_flag
+        posted_on_main_page, post_method, is_cancelled, post_done
       `),
       state.db.from("task_assignments").select("task_id, role, assignment_state, member_id, is_done"),
-      state.db.from("members").select("member_id, member_label, email"),
-      state.db.from("events").select("event_id, is_completed")
+      state.db.from("members").select("member_id, member_label, email, member_roles(role)"),
+      state.db.from("events").select("event_id, is_completed, workspace_id"),
+      workspaceMembersQuery
     ]);
 
     if (tasksResult.error) throw tasksResult.error;
     if (assignmentsResult.error) throw assignmentsResult.error;
     if (membersResult.error) throw membersResult.error;
     if (eventsResult.error) throw eventsResult.error;
-
+    if (workspaceMembersResult.error) throw workspaceMembersResult.error;
+    const eventsById = new Map((eventsResult.data || []).map(event =>
+      [String(event.event_id), event]
+    ));
     const activeEventIds = new Set((eventsResult.data || [])
       .filter(event => event.is_completed !== true)
       .map(event => String(event.event_id)));
@@ -344,6 +495,32 @@
     state.memberEmails = new Map((membersResult.data || []).map(member =>
       [String(member.member_id), member.email || ""]
     ));
+    state.workspaceMemberIds = new Set((workspaceMembersResult.data || [])
+      .filter(member => member.member_id != null)
+      .map(member => String(member.member_id)));
+    state.workspaceMentionUsers = new Map((workspaceMembersResult.data || [])
+      .filter(member => member.member_id != null && member.user_id != null)
+      .map(member => [String(member.member_id), {
+        id: member.user_id,
+        role: member.account_role || "member"
+      }]));
+    state.workspaceDepartments = new Map();
+    (membersResult.data || []).forEach(member => {
+      const memberId = String(member.member_id || "");
+      if (!state.workspaceMemberIds.has(memberId)) return;
+      const roles = Array.isArray(member.member_roles) ? member.member_roles : [];
+      roles.forEach(memberRole => {
+        const department = formatFunctionGroup(memberRole.role);
+        if (!department) return;
+        const key = department.toLocaleLowerCase("vi");
+        const currentDepartment = state.workspaceDepartments.get(key) || {
+          name: department,
+          memberIds: new Set()
+        };
+        currentDepartment.memberIds.add(memberId);
+        state.workspaceDepartments.set(key, currentDepartment);
+      });
+    });
 
     const byTask = new Map();
     (assignmentsResult.data || []).forEach(a => {
@@ -358,21 +535,58 @@
 
     state.tasks = activeEventTasks.map(task => ({
       ...task,
+      workspace_id: eventsById.get(String(task.event_id))?.workspace_id,
       assignments: byTask.get(task.task_id) || [],
       attachments: attachmentsByTask.get(task.task_id) || []
     }));
     applyFilters();
 
-    const taskId = new URLSearchParams(window.location.search).get("taskId");
+    const params = new URLSearchParams(window.location.search);
+    const taskId = params.get("taskId");
+    const shouldScrollToTask = params.get("scrollToTask") === "1";
     if (taskId) {
       const task = state.tasks.find(item => String(item.task_id) === taskId);
       const currentUrl = new URL(window.location.href);
       currentUrl.searchParams.delete("taskId");
+      currentUrl.searchParams.delete("scrollToTask");
       window.history.replaceState(null, "", currentUrl.href);
 
-      if (task) openDetail(task.task_id);
+      if (task && shouldScrollToTask) {
+        if (!scrollToTaskRow(task.task_id)) {
+          alert("Không tìm thấy công việc trong danh sách đang hiển thị.");
+        }
+      } else if (task) openDetail(task.task_id);
       else alert("Không tìm thấy công việc hoặc công việc không còn thuộc sự kiện đang hoạt động.");
     }
+  }
+
+  function scrollToTaskRow(taskId) {
+    let taskIndex = state.filtered.findIndex(task => String(task.task_id) === String(taskId));
+    if (taskIndex === -1) {
+      if (dom.search) dom.search.value = "";
+      if (dom.groupFilter) dom.groupFilter.value = "";
+      state.group = "";
+      state.status = "all";
+      state.overdueOnly = false;
+      dom.groupTabs.forEach(button => button.classList.toggle("active", !button.dataset.group));
+      syncFilterControls();
+      applyFilters();
+      taskIndex = state.filtered.findIndex(task => String(task.task_id) === String(taskId));
+    }
+    if (taskIndex === -1) return false;
+
+    state.page = Math.floor(taskIndex / PAGE_SIZE) + 1;
+    render();
+    const row = [...dom.tbody.querySelectorAll("[data-task-id]")]
+      .find(item => String(item.dataset.taskId) === String(taskId));
+    if (!row) return false;
+
+    row.classList.add("task-row-notification-target");
+    const pageTop = window.scrollY + row.getBoundingClientRect().top - 24;
+    window.scrollTo({ top: Math.max(0, pageTop), behavior: "smooth" });
+    window.setTimeout(() => row.classList.remove("task-row-notification-target"), 4000);
+    window.setTimeout(() => openDetail(taskId), 500);
+    return true;
   }
 
   function applyFilters() {
@@ -447,7 +661,7 @@
     }
     else {
       dom.tbody.innerHTML = rows.map(task => {
-        const roles = [...new Set(task.assignments.map(a => normalizeFunctionGroup(a.role)).filter(Boolean))];
+        const roles = [...new Set(task.assignments.map(a => a.role).filter(Boolean))];
         const members = [...new Set(task.assignments.map(a => a.member_id).filter(Boolean))];
         const lateBy = overdueDays(task);
         return `
@@ -491,7 +705,7 @@
 
   function renderDetail(task) {
     const assignments = task.assignments || [];
-    const roles = [...new Set(assignments.map(a => normalizeFunctionGroup(a.role)).filter(Boolean))];
+    const roles = [...new Set(assignments.map(a => a.role).filter(Boolean))];
     const members = [...new Set(assignments.map(a => a.member_id).filter(Boolean))];
     const dependencies = taskDependencies(task);
     const dependenciesHTML = dependencies.length
@@ -531,24 +745,7 @@
         </li>`;
       }).join("")}</ul>`
       : '<p class="attachment-empty">Công việc chưa có phân công.</p>';
-    const products = task.attachments?.length
-      ? `<div class="task-attachment-list">${task.attachments.map(attachment => {
-        const url = safeProductUrl(attachment.file_url);
-        const label = attachment.file_name || "Sản phẩm công việc";
-        const createdAt = attachment.created_at ? new Date(attachment.created_at) : null;
-        const timestamp = attachment.created_at
-          && createdAt && !Number.isNaN(createdAt.getTime())
-          ? new Intl.DateTimeFormat(window.AppI18n?.locale || "vi-VN", {
-            dateStyle: "medium", timeStyle: "short"
-          }).format(createdAt)
-          : "Chưa rõ ngày cập nhật";
-        return `<div class="task-attachment-row">
-          ${url
-            ? `<a class="attachment-item task-submission-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link"></i><span><strong>${esc(label)}</strong><small>${esc(timestamp)}</small></span></a>`
-            : `<div class="attachment-item task-submission-link is-invalid"><i data-lucide="file-warning"></i><span><strong>${esc(label)}</strong><small>Liên kết không hợp lệ</small></span></div>`}
-        </div>`;
-      }).join("")}</div>`
-      : '<p class="attachment-empty">Chưa có sản phẩm hoặc link nào được lưu cho công việc.</p>';
+    const products = renderTaskProducts(task.attachments);
     text(dom.detailTitle, "Chi tiết công việc");
 
     dom.detail.innerHTML = `
@@ -573,7 +770,7 @@
       </section>
       <section class="detail-section">
         <h3>Sản phẩm của công việc</h3>
-        ${products}
+        <div id="taskProductList">${products}</div>
       </section>
       <div class="task-meta-grid">
         <div class="meta-item"><span>Mã công việc</span><strong>${esc(task.task_id)}</strong></div>
@@ -589,34 +786,66 @@
         <div class="meta-item"><span>Phương thức đăng</span><strong>${esc(task.post_method || "—")}</strong></div>
         <div class="meta-item"><span>Đã đăng bài</span><strong>${task.post_done == null ? "Chưa rõ" : task.post_done ? "Đã đăng" : "Chưa đăng"}</strong></div>
         <div class="meta-item"><span>Đã hủy</span><strong>${task.is_cancelled == null ? "Chưa rõ" : task.is_cancelled ? "Có" : "Không"}</strong></div>
-        <div class="meta-item"><span>Cờ chất lượng dữ liệu</span><strong>${esc(task.data_quality_flag || "—")}</strong></div>
       </div>
       <section class="detail-section" style="margin-top:20px">
         <h4>Phân công theo vai trò</h4>
-        ${assignments.length ? `<div class="attachment-list">${assignments.map(a => `
-          <div class="attachment-item">
+        ${assignments.length ? `<div class="assignment-list">${assignments.map(a => `
+          <div class="attachment-item assignment-item">
             <span><strong>${esc(a.role)}</strong><small>${esc(memberLabel(a.member_id))} · ${STATUS[assignmentStatus(a)]}${a.assignment_state ? ` · ${esc(a.assignment_state)}` : ""}</small></span>
           </div>`).join("")}</div>` : `<p class="attachment-empty">Công việc chưa có phân công.</p>`}
       </section>
-      <section class="detail-section">
-        <h4>Thông tin chưa có trong database</h4>
-        <p class="personal-note note-empty">Mức độ ưu tiên, người giao việc, phần trăm tiến độ, ghi chú và tệp đính kèm chưa có cột/bảng tương ứng trong schema hiện tại.</p>
-      </section>
       <section class="detail-section task-comments-section" id="taskListCommentsSection"></section>`;
-    if (dom.updateButton) dom.updateButton.disabled = !state.memberId ||
-      !assignments.some(a => String(a.member_id) === String(state.memberId));
-
+    if (dom.updateButton) {
+      dom.updateButton.hidden = !state.isTeamLeader;
+      dom.updateButton.disabled = !state.isTeamLeader;
+    }
+    if (window.lucide) window.lucide.createIcons();
     if (window.TaskComments) {
       window.TaskComments.mount(
         document.getElementById("taskListCommentsSection"),
         task.task_id,
         {
           title: task.task_title || task.submission_label || task.task_id,
-          workspaceId: state.workspaceId || "WS_01",
+          workspaceId: state.membershipWorkspaceId || state.workspaceId || "WS_01",
+          currentMemberId: state.memberId,
           isLeader: state.isTeamLeader
         }
       );
     }
+  }
+
+  function renderTaskProducts(attachments = []) {
+    return attachments.length
+      ? `<div class="task-attachment-list">${attachments.map(attachment => {
+        const url = safeProductUrl(attachment.file_url);
+        const label = attachment.file_name || "Sản phẩm công việc";
+        const createdAt = attachment.created_at ? new Date(attachment.created_at) : null;
+        const timestamp = attachment.created_at
+          && createdAt && !Number.isNaN(createdAt.getTime())
+          ? new Intl.DateTimeFormat(window.AppI18n?.locale || "vi-VN", {
+            dateStyle: "medium", timeStyle: "short"
+          }).format(createdAt)
+          : "Chưa rõ ngày cập nhật";
+        return `<div class="task-attachment-row">
+          ${url
+            ? `<a class="attachment-item task-submission-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><i data-lucide="external-link"></i><span><strong>${esc(label)}</strong><small>${esc(timestamp)}</small></span></a>`
+            : `<div class="attachment-item task-submission-link is-invalid"><i data-lucide="file-warning"></i><span><strong>${esc(label)}</strong><small>Liên kết không hợp lệ</small></span></div>`}
+        </div>`;
+      }).join("")}</div>`
+      : '<p class="attachment-empty">Chưa có sản phẩm hoặc link nào được lưu cho công việc.</p>';
+  }
+
+  async function refreshTaskProducts(task) {
+    const { data, error } = await state.db.from("task_attachments").select(
+      "attachment_id, task_id, file_name, file_url, file_type, file_size, uploaded_by, created_at"
+    ).eq("task_id", task.task_id).order("created_at", { ascending: false });
+    if (error) throw error;
+
+    task.attachments = data || [];
+    if (state.selected !== task) return;
+    const productList = dom.detail.querySelector("#taskProductList");
+    if (productList) productList.innerHTML = renderTaskProducts(task.attachments);
+    if (window.lucide) window.lucide.createIcons();
   }
 
   function openDetail(taskId, navigation = "root") {
@@ -627,9 +856,18 @@
     } else if (navigation === "root") {
       state.detailHistory = [];
     }
+    state.replyParentId = null;
     state.selected = task;
     renderDetail(task);
     openModal(dom.detailModal);
+    refreshTaskProducts(task).catch(error => {
+      console.error("Không thể tải sản phẩm của công việc:", error);
+      if (state.selected !== task) return;
+      const productList = dom.detail.querySelector("#taskProductList");
+      if (productList) {
+        productList.innerHTML = '<p class="attachment-empty">Không thể tải sản phẩm. Vui lòng thử lại.</p>';
+      }
+    });
   }
 
   function goBackToPreviousTask() {
@@ -640,38 +878,46 @@
   async function saveProgress(event) {
     event.preventDefault();
     const task = state.selected;
-    if (!task || !state.memberId) {
-      alert("Không xác định được thành viên đang đăng nhập.");
+    if (!state.isTeamLeader) {
+      alert("Chỉ trưởng nhóm mới có thể cập nhật trạng thái trong Danh sách công việc.");
       return;
     }
-
-    const assignment = task.assignments.find(a =>
-      String(a.member_id) === String(state.memberId)
-    );
-    if (!assignment) {
-      alert("Bạn không được phân công vào công việc này.");
-      return;
-    }
+    if (!task) return;
 
     const status = dom.status.value;
     const isDone = status === "completed";
-    const { data, error } = await state.db.from("task_assignments")
-      .update({
-        assignment_state: status,
-        is_done: isDone
-      })
+    const { data: taskData, error: taskError } = await state.db.from("tasks")
+      .update({ status })
       .eq("task_id", task.task_id)
-      .eq("member_id", state.memberId)
       .select("task_id");
-
-    if (error) {
-      console.error(error);
-      alert(`Không thể cập nhật: ${error.message}`);
+    if (taskError) {
+      console.error("[task-list] Không thể cập nhật trạng thái công việc:", taskError);
+      alert(`Không thể cập nhật trạng thái công việc: ${taskError.message}`);
       return;
     }
-    if (!data?.length) {
-      alert("Không có phân công nào được cập nhật. Kiểm tra quyền truy cập.");
+    if (!taskData?.length) {
+      alert("Không có công việc nào được cập nhật. Kiểm tra quyền truy cập của trưởng nhóm.");
       return;
+    }
+
+    if (task.assignments?.length) {
+      const { data: assignmentData, error: assignmentError } = await state.db.from("task_assignments")
+        .update({
+          assignment_state: status,
+          is_done: isDone
+        })
+        .eq("task_id", task.task_id)
+        .select("task_id");
+      if (assignmentError || !assignmentData?.length) {
+        console.error("[task-list] Không thể đồng bộ trạng thái phân công:", assignmentError);
+        closeModal(dom.progressModal);
+        closeModal(dom.detailModal);
+        await loadData();
+        alert(
+          `Đã cập nhật trạng thái công việc, nhưng không thể đồng bộ trạng thái phân công${assignmentError ? `: ${assignmentError.message}` : "."}`
+        );
+        return;
+      }
     }
 
     closeModal(dom.progressModal);
@@ -681,15 +927,13 @@
 
   function openProgress() {
     const task = state.selected;
-    if (!task) return;
-    const assignment = task.assignments.find(a =>
-      String(a.member_id) === String(state.memberId)
-    );
-    if (!assignment) return;
+    if (!state.isTeamLeader || !task) return;
 
     text(dom.progressTitle, task.task_title || task.task_id);
-    text(dom.progressGroup, assignment.role || "—");
-    dom.status.value = assignmentStatus(assignment);
+    text(dom.progressGroup, task.assignments?.length
+      ? `Tất cả ${task.assignments.length} phân công`
+      : "Công việc chưa có phân công");
+    dom.status.value = taskStatus(task);
     openModal(dom.progressModal);
   }
 
@@ -765,6 +1009,38 @@
       const button = event.target.closest("[data-team-deadline-task]");
       if (button) openDetail(button.dataset.teamDeadlineTask);
     });
+    dom.teamDeadlineList?.addEventListener("change", event => {
+      const checkbox = event.target.closest("[data-select-deadline-task]");
+      if (!checkbox) return;
+      const taskId = checkbox.dataset.selectDeadlineTask;
+      if (checkbox.checked) state.selectedDeadlineTaskIds.add(taskId);
+      else state.selectedDeadlineTaskIds.delete(taskId);
+      setDeadlineFeedback("");
+      renderTeamDeadlines();
+    });
+    dom.teamDeadlineDays?.addEventListener("change", () => {
+      const inputValue = dom.teamDeadlineDays.value.trim();
+      const days = Number(inputValue);
+      if (!inputValue || !Number.isSafeInteger(days) || days < 0) {
+        dom.teamDeadlineDays.value = String(state.deadlineWindowDays);
+        return;
+      }
+      state.deadlineWindowDays = days;
+      state.selectedDeadlineTaskIds.clear();
+      setDeadlineFeedback("");
+      renderTeamDeadlines();
+    });
+    dom.selectAllTeamDeadlineTasks?.addEventListener("change", () => {
+      const upcomingIds = state.tasks
+        .filter(task => daysUntilDeadline(task) !== null)
+        .map(task => String(task.task_id));
+      state.selectedDeadlineTaskIds = dom.selectAllTeamDeadlineTasks.checked
+        ? new Set(upcomingIds)
+        : new Set();
+      setDeadlineFeedback("");
+      renderTeamDeadlines();
+    });
+    dom.remindSelectedTeamTasks?.addEventListener("click", remindSelectedTasks);
     dom.detail?.addEventListener("click", event => {
       if (event.target.closest("[data-back-task]")) {
         goBackToPreviousTask();
@@ -791,13 +1067,6 @@
     }));
     dom.updateButton?.addEventListener("click", openProgress);
     dom.form?.addEventListener("submit", saveProgress);
-    dom.viewFull?.addEventListener("click", () => {
-      if (state.selected) {
-        const task = state.selected;
-        alert(`Mã công việc: ${task.task_id}\n${task.description || "Chưa có mô tả."}`);
-      }
-    });
-
     document.addEventListener("keydown", e => {
       if (e.key === "Escape") {
         closeModal(dom.progressModal);
@@ -831,23 +1100,26 @@
       const { data, error } = await state.db.auth.getSession();
       if (error) throw error;
       const user = data.session?.user;
+      state.currentUser = user || null;
+      state.currentUserId = user?.id || null;
       if (CONFIG.memberId) state.memberId = String(CONFIG.memberId);
-      else {
-        state.memberId = user?.user_metadata?.member_id ||
-          user?.app_metadata?.member_id || user?.id || null;
-      }
 
       if (user) {
         const { data: membership, error: membershipError } = await state.db
           .from("team_members")
-          .select("account_role")
+          .select("member_id, account_role, workspace_id")
           .eq("user_id", user.id)
           .maybeSingle();
         if (membershipError) console.error("[task-list] Không thể tải vai trò tài khoản:", membershipError);
         const accountRole = String(membership?.account_role || user.app_metadata?.role || "")
           .trim().toLocaleLowerCase("vi");
+        state.accountRole = accountRole;
+        state.membershipWorkspaceId = membership?.workspace_id || null;
         state.isTeamLeader = ["leader", "team_leader", "trưởng nhóm"].includes(accountRole);
+        state.memberId = state.memberId || membership?.member_id ||
+          user?.user_metadata?.member_id || user?.app_metadata?.member_id || null;
       }
+      if (dom.pageNote) dom.pageNote.hidden = state.isTeamLeader;
       await loadData();
     } catch (error) {
       console.error("[task-list]", error);

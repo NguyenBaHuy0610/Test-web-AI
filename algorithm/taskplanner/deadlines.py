@@ -122,29 +122,34 @@ def apply_deadlines(tasks: list, now: datetime, mode: str = "fixed_days") -> Non
 # ---------------------------------------------------------------------
 # Thứ tự đúng: AI sinh duration + on_air  ->  code mới tính deadline + feedback.
 # ---------------------------------------------------------------------
-def fill_missing_on_air(tasks: list, event_start: datetime) -> None:
+def fill_missing_on_air(tasks: list, event_start: Optional[datetime] = None,
+                        event_end: Optional[datetime] = None) -> None:
     """
-    Task mà AI không sinh on_air thì tính ngược từ lúc sự kiện bắt đầu:
-    on_air = min(event_start, hạn nộp của mọi task con - thời lượng task con).
-    Việc live (start="event") có on_air = event_start. Gắn cờ ON_AIR_AUTO cho task được suy ra.
-    Cần gọi sau check_dependency.
+    Dự phòng khi AI không sinh on_air cho một task: tính ngược từ mốc cuối của sự kiện
+    (event_start nếu có, không thì event_end):  on_air = min(mốc, hạn nộp của mọi task con - thời lượng task con).
+    Ngày kết thúc sự kiện chính là on-air của task cuối cùng. Việc giờ cố định (on-site...) chưa có on_air:
+    đặt lúc event_start, hoặc đúng event_end nếu chỉ biết event_end.
+    Gắn cờ ON_AIR_AUTO cho task được suy ra. Cần gọi sau check_dependency.
     """
+    anchor = event_start if event_start is not None else event_end
+    if anchor is None:
+        return
+    anchor = aware(anchor)
     by = {t.id: t for t in tasks}
     children = defaultdict(list)
     for t in tasks:
         for d in t.depends_on:
             if d in by and d != t.id:
                 children[d].append(t)
-    event_start = aware(event_start)
     for t in tasks:
         if t.is_live and t.on_air is None:
-            t.on_air = event_start
+            t.on_air = anchor
     for layer in reversed(topo_layers(tasks)):
         for tid in layer:
             t = by[tid]
             if t.on_air is not None or t.type == "milestone":
                 continue
-            a = event_start
+            a = anchor
             for c in children[tid]:
                 if c.on_air is not None and not c.is_live:
                     a = min(a, aware(c.on_air) - timedelta(days=buffer_days(c)) - timedelta(hours=c.duration))

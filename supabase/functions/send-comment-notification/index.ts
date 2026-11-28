@@ -1,3 +1,18 @@
+// Tên người gửi nằm trong header mail nên dễ lỗi font (vd "vi���c") nếu có ký tự dấu ở dạng lạ.
+// Chuẩn hoá NFC, bỏ ký tự điều khiển/thay thế rồi bỏ dấu để hiển thị ổn định ở mọi mail client.
+function safeSenderName(name: string): string {
+    // SENDER_NAME_MODE=unicode -> giữ dấu tiếng Việt (chuẩn NFC); mặc định "ascii" -> bỏ dấu cho an toàn.
+    const keepDiacritics = (Deno.env.get("SENDER_NAME_MODE") || "ascii").toLowerCase() === "unicode";
+    let s = String(name || "").normalize(keepDiacritics ? "NFC" : "NFD");
+    if (!keepDiacritics) {
+        s = s.replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D");
+    }
+    return s
+        .replace(/[\u0000-\u001f\u007f\ufffd"<>]/g, "")
+        .replace(/\s+/g, " ")
+        .trim() || "AECPT";
+}
+
 const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -93,7 +108,7 @@ Deno.serve(async request => {
 
     const brevoApiKey = Deno.env.get("BREVO_API_KEY");
     const brevoSenderEmail = Deno.env.get("BREVO_SENDER_EMAIL") || "aecptinhcmus@gmail.com";
-    const brevoSenderName = Deno.env.get("BREVO_SENDER_NAME") || "AECPT Nhắc việc";
+    const brevoSenderName = safeSenderName(Deno.env.get("BREVO_SENDER_NAME") || "AECPT Nhắc việc");
 
     const resendApiKey = Deno.env.get("RESEND_API_KEY");
     const emailFrom = Deno.env.get("EMAIL_FROM") || "AECPT Notifications <onboarding@resend.dev>";
@@ -135,11 +150,11 @@ Deno.serve(async request => {
                     headers: {
                         "api-key": brevoApiKey,
                         "accept": "application/json",
-                        "content-type": "application/json"
+                        "content-type": "application/json; charset=utf-8"
                     },
                     body: JSON.stringify({
                         sender: {
-                            name: brevoSenderName,
+                            name: safeSenderName(brevoSenderName),
                             email: brevoSenderEmail
                         },
                         to: [{ email: toEmail, name: item.name || toEmail }],
@@ -166,7 +181,7 @@ Deno.serve(async request => {
                     method: "POST",
                     headers: {
                         "Authorization": `Bearer ${resendApiKey}`,
-                        "Content-Type": "application/json"
+                        "Content-Type": "application/json; charset=utf-8"
                     },
                     body: JSON.stringify({
                         from: emailFrom,

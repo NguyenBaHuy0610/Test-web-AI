@@ -51,26 +51,19 @@
                     load: Number(m.n_tasks_assigned) || 0
                 }));
             } catch (err) {
-                console.warn("[TimelineEngine] Lỗi tải thành viên từ Supabase:", err);
-                return [];
+                console.warn("[TimelineEngine] Lỗi tải thành viên từ Supabase, dùng mẫu dự phòng:", err);
+                return [
+                    { id: "MEM_01", name: "Member 01", roles: ["editor"], load: 2 },
+                    { id: "MEM_02", name: "Member 02", roles: ["designer"], load: 10 },
+                    { id: "MEM_05", name: "Member 05", roles: ["designer", "photographer"], load: 4 },
+                    { id: "MEM_15", name: "Member 15", roles: ["editor", "technician"], load: 3 },
+                    { id: "MEM_22", name: "Member 22", roles: ["content_writer"], load: 5 },
+                    { id: "MEM_24", name: "Member 24", roles: ["technician"], load: 2 },
+                    { id: "MEM_29", name: "Member 29", roles: ["content_writer"], load: 4 },
+                    { id: "MEM_40", name: "Member 40", roles: ["designer"], load: 3 },
+                    { id: "MEM_41", name: "Member 41", roles: ["designer"], load: 6 }
+                ];
             }
-        }
-
-        normalizeTaskRole(rolesRequired) {
-            const roleMap = {
-                content: "Content", content_writer: "Content", writer: "Content",
-                design: "Design", designer: "Design",
-                photo: "Photo", photographer: "Photo",
-                video: "Edit", edit: "Edit", editor: "Edit",
-                tech: "Tech", technician: "Tech",
-                all: "All"
-            };
-            let rawRoles = (rolesRequired || [])
-                .map(r => String(r).trim())
-                .filter(r => r && !/^(manager|quản lý|quan ly|leader|admin|marketing)$/i.test(r));
-            if (!rawRoles.length) rawRoles = ["Content"];
-            const rawRole = rawRoles[0] || "Content";
-            return roleMap[String(rawRole).trim().toLowerCase()] || String(rawRole).trim();
         }
 
         /**
@@ -212,27 +205,24 @@
          */
         assignMembers(tasks, members) {
             const roleNormalization = {
-                content: "Content",
-                content_writer: "Content",
-                writer: "Content",
-                design: "Design",
-                designer: "Design",
-                photo: "Photo",
-                photographer: "Photo",
-                video: "Edit",
-                edit: "Edit",
-                editor: "Edit",
-                tech: "Tech",
-                technician: "Tech",
-                general: "General"
+                content: "content_writer",
+                content_writer: "content_writer",
+                design: "designer",
+                designer: "designer",
+                photo: "photographer",
+                photographer: "photographer",
+                video: "editor",
+                editor: "editor",
+                tech: "technician",
+                technician: "technician"
             };
 
             const memberLoads = new Map(members.map(m => [m.id, m.load || 0]));
 
             const isEligible = (m, t) => {
                 if (!t.roles_required || !t.roles_required.length) return true;
-                const required = t.roles_required.map(r => roleNormalization[String(r).trim().toLowerCase()] || String(r).trim());
-                const mRoles = (m.roles || []).map(r => roleNormalization[String(r).trim().toLowerCase()] || String(r).trim());
+                const required = t.roles_required.map(r => roleNormalization[r.toLowerCase()] || r.toLowerCase());
+                const mRoles = (m.roles || []).map(r => roleNormalization[r.toLowerCase()] || r.toLowerCase());
                 return required.some(r => mRoles.includes(r));
             };
 
@@ -381,98 +371,20 @@
             const eventStart = new Date(eventData.event_start || (Date.now() + 7 * 86400000));
             const eventEnd = new Date(eventData.event_end || (eventStart.getTime() + 12 * 3600000));
 
-            // 0. Chuẩn hóa và tự động đánh số lại ID theo thứ tự nguyên liên tục 1, 2, 3, 4 (T1, T2, T3...)
-            // Loại bỏ hoàn toàn số thập phân như 1.1, 1.2, T1.1, T1.2...
-            // Tịnh tiến các ID cũ và đồng bộ lại các tham chiếu trong mảng depends_on.
-            const idTranslationMap = new Map();
-            const normalizedTasks = rawTasks.map((t, idx) => {
-                const targetId = `T${idx + 1}`;
-                const rawId = t.id != null ? String(t.id).trim() : "";
-                if (rawId) {
-                    idTranslationMap.set(rawId, targetId);
-                    idTranslationMap.set(rawId.toLowerCase(), targetId);
-                    const strippedT = rawId.replace(/^[Tt]/, "");
-                    if (strippedT) {
-                        idTranslationMap.set(strippedT, targetId);
-                    }
-                    const strippedTask = rawId.replace(/^[Tt]ask\s*/i, "");
-                    if (strippedTask) {
-                        idTranslationMap.set(strippedTask, targetId);
-                        idTranslationMap.set(`T${strippedTask}`, targetId);
-                    }
-                }
-                return {
-                    rawTask: t,
-                    targetId
-                };
-            });
-
-            // Chuẩn hóa danh sách task và cập nhật depends_on
-            const tasks = normalizedTasks.map(({ rawTask: t, targetId }, idx) => {
-                const rawDeps = Array.isArray(t.depends_on)
-                    ? t.depends_on
-                    : (t.depends_on ? String(t.depends_on).split(/[;,]/).map(s => s.trim()) : []);
-
-                // Chuyển đổi các ID trong depends_on sang ID số nguyên mới đã tịnh tiến
-                const translatedDeps = rawDeps
-                    .map(dep => {
-                        const s = String(dep).trim();
-                        if (!s) return null;
-                        if (idTranslationMap.has(s)) return idTranslationMap.get(s);
-                        if (idTranslationMap.has(s.toLowerCase())) return idTranslationMap.get(s.toLowerCase());
-                        const stripped = s.replace(/^[Tt]ask\s*/i, "").replace(/^[Tt]/, "");
-                        if (idTranslationMap.has(stripped)) return idTranslationMap.get(stripped);
-                        if (idTranslationMap.has(`T${stripped}`)) return idTranslationMap.get(`T${stripped}`);
-                        return s;
-                    })
-                    .filter(dep => dep && dep !== targetId);
-
-                const uniqueDeps = Array.from(new Set(translatedDeps));
-
-                // Chuẩn hóa tên task: loại bỏ số thập phân như 1.1, Task 1.1 và tịnh tiến số thứ tự nếu tên task có gắn số
-                let rawName = String(t.name || t.task_title || `Công việc ${idx + 1}`).trim();
-                let cleanName = rawName;
-                const taskPrefixMatch = rawName.match(/^task\s*(?:\d+(?:\.\d+)?)(.*)$/i);
-                if (taskPrefixMatch) {
-                    const remainder = (taskPrefixMatch[1] || "").trim();
-                    if (!remainder) {
-                        cleanName = `Task ${idx + 1}`;
-                    } else if (remainder.startsWith("(") && remainder.endsWith(")")) {
-                        cleanName = `Task ${idx + 1} ${remainder}`;
-                    } else if (/^[:\.\-]\s*/.test(remainder)) {
-                        const stripped = remainder.replace(/^[:\.\-]\s*/, "").trim();
-                        cleanName = stripped || `Task ${idx + 1}`;
-                    } else {
-                        cleanName = `Task ${idx + 1} ${remainder}`;
-                    }
-                } else {
-                    const strippedDecimal = rawName.replace(/^\d+\.\d+[:\.\-]?\s*/, "").trim();
-                    cleanName = strippedDecimal || rawName;
-                }
-
-                const rawRoles = Array.isArray(t.roles) ? t.roles : (t.roles ? String(t.roles).split(/[;,]/).map(s => s.trim()) : []);
-                let cleanRoles = rawRoles
-                    .map(r => String(r).trim())
-                    .filter(r => r && !/^(manager|quản lý|quan ly|leader|admin|marketing)$/i.test(r));
-                if (!cleanRoles.length) {
-                    cleanRoles = ["content"];
-                }
-
-                return {
-                    id: targetId,
-                    task_seq: idx + 1,
-                    name: cleanName,
-                    duration: Number(t.duration) || (t.duration?.endsWith?.("d") ? parseFloat(t.duration) * 24 : 4),
-                    effort: t.effort ? Number(t.effort) : null,
-                    roles_required: cleanRoles,
-                    depends_on: uniqueDeps,
-                    complexity: Number(t.complexity) || 2,
-                    start: t.start || (t.is_live ? "event" : ""),
-                    is_live: Boolean(t.is_live || t.start === "event"),
-                    on_air: t.on_air ? new Date(t.on_air) : null,
-                    flags: []
-                };
-            });
+            // Chuẩn hóa danh sách task
+            const tasks = rawTasks.map((t, idx) => ({
+                id: t.id || `T_${idx + 1}`,
+                name: t.name || t.task_title || `Công việc ${idx + 1}`,
+                duration: Number(t.duration) || (t.duration?.endsWith?.("d") ? parseFloat(t.duration) * 24 : 4),
+                effort: t.effort ? Number(t.effort) : null,
+                roles_required: Array.isArray(t.roles) ? t.roles : (t.roles ? String(t.roles).split(/[;,]/).map(s => s.trim()) : []),
+                depends_on: Array.isArray(t.depends_on) ? t.depends_on : (t.depends_on ? String(t.depends_on).split(/[;,]/).map(s => s.trim()) : []),
+                complexity: Number(t.complexity) || 2,
+                start: t.start || (t.is_live ? "event" : ""),
+                is_live: Boolean(t.is_live || t.start === "event"),
+                on_air: t.on_air ? new Date(t.on_air) : null,
+                flags: []
+            }));
 
             // 1. Kiểm tra vòng lặp
             const depCheck = this.checkDependency(tasks);
@@ -521,14 +433,31 @@
             if (!user) throw new Error("Vui lòng đăng nhập để lưu sự kiện.");
             const workspace = await window.ensurePersonalWorkspace(user);
 
-            // 1. Xác định hoặc tạo sự kiện trên Supabase
-            let targetEventId = event.event_id || null;
+            // 1. Tìm mã Event ID kế tiếp
+            let targetEventId = event.event_id;
+            if (!targetEventId) {
+                const { data: latestEvents } = await client
+                    .from("events")
+                    .select("event_id")
+                    .order("event_id", { ascending: false })
+                    .limit(1);
+
+                let nextNum = 12;
+                if (latestEvents && latestEvents.length) {
+                    const match = latestEvents[0].event_id.match(/\d+/);
+                    if (match) nextNum = parseInt(match[0], 10) + 1;
+                }
+                targetEventId = `EVT_${String(nextNum).padStart(2, "0")}`;
+            }
+
             const onAirDates = tasks.map(t => t.on_air ? t.on_air.toISOString().split("T")[0] : null).filter(Boolean);
             const firstOnAir = onAirDates.length ? onAirDates.sort()[0] : new Date(event.event_start).toISOString().split("T")[0];
             const lastOnAir = onAirDates.length ? onAirDates.sort().slice(-1)[0] : new Date(event.event_end).toISOString().split("T")[0];
 
+            // 2. Chèn / cập nhật bảng events
             const eventPayload = {
-                event_label: event.event_label || "Sự kiện mới",
+                event_id: targetEventId,
+                event_label: event.event_label || `Sự kiện ${targetEventId}`,
                 event_category: event.event_category || "event",
                 category_note: event.category_note || event.description || "Lập kế hoạch tự động bởi AI Assistant",
                 n_tasks: tasks.length,
@@ -538,40 +467,12 @@
                 status: event.status || "draft"
             };
 
-            if (!targetEventId) {
-                // Tạo sự kiện mới: không dùng .select() khi INSERT vì trigger sinh EVT_ và RLS RETURNING
-                const { error: createEventError } = await client
-                    .from("events")
-                    .insert({ ...eventPayload, is_completed: false });
-                if (createEventError) {
-                    throw new Error(`Không thể tạo sự kiện mới trên Supabase: ${createEventError.message}`);
-                }
-                const { data: createdEvents, error: fetchEventError } = await client
-                    .from("events")
-                    .select("event_id")
-                    .eq("workspace_id", workspace.workspace_id)
-                    .eq("event_label", eventPayload.event_label)
-                    .order("event_id", { ascending: false })
-                    .limit(1);
-                if (fetchEventError || !createdEvents?.length) {
-                    throw new Error("Đã tạo sự kiện nhưng không lấy được mã sự kiện mới.");
-                }
-                targetEventId = createdEvents[0].event_id;
-            } else {
-                const { error: eventError } = await client
-                    .from("events")
-                    .update({
-                        event_label: eventPayload.event_label,
-                        category_note: eventPayload.category_note,
-                        n_tasks: eventPayload.n_tasks,
-                        first_on_air_date: firstOnAir,
-                        last_on_air_date: lastOnAir
-                    })
-                    .eq("event_id", targetEventId);
+            const { error: eventError } = await client
+                .from("events")
+                .upsert(eventPayload, { onConflict: "event_id" });
 
-                if (eventError) {
-                    console.warn("[TimelineEngine] Không thể cập nhật thông tin sự kiện (có thể do quyền RLS):", eventError);
-                }
+            if (eventError) {
+                console.warn("[TimelineEngine] Không thể lưu bảng events (có thể do quyền RLS):", eventError);
             }
 
             // 3. Tìm số task_no cao nhất hiện có
@@ -588,6 +489,7 @@
 
             // 4. Lưu từng task vào bảng tasks
             const taskInserts = [];
+            const assignmentInserts = [];
             const taskIdByReference = new Map(tasks.map((task, index) => [
                 String(task.id),
                 `T${String(nextTaskNo + index).padStart(3, "0")}`
@@ -607,11 +509,10 @@
                 const deadlineDate = deadlineIso ? deadlineIso.split("T")[0] : onAirDate;
                 const deadlineTime = deadlineIso ? deadlineIso.split("T")[1].slice(0, 8) : onAirTime;
 
-                const roleName = this.normalizeTaskRole(t.roles_required);
+                const roleName = (t.roles_required && t.roles_required[0]) || "general";
                 let taskType = "Product";
-                const lowerRole = roleName.toLowerCase();
-                if (lowerRole.includes("content")) taskType = "OnPage";
-                else if (lowerRole.includes("photo") || lowerRole.includes("video") || lowerRole.includes("edit")) taskType = "Media";
+                if (roleName.includes("content")) taskType = "OnPage";
+                else if (roleName.includes("photo") || roleName.includes("video") || roleName.includes("editor")) taskType = "Media";
 
                 taskInserts.push({
                     task_id: taskId,
@@ -629,56 +530,31 @@
                     package_deadline_at: deadlineIso,
                     is_cancelled: false,
                     post_done: false,
-                    status: "not_started",
+                    status: "todo",
                     progress: 0
                 });
+
+                if (t.assignee) {
+                    assignmentInserts.push({
+                        task_id: taskId,
+                        role: roleName,
+                        member_id: t.assignee,
+                        assignment_state: "assigned",
+                        is_done: false
+                    });
+                }
             });
 
-            // 5. Lưu tasks vào Supabase và lấy về các bản ghi thực tế (chứa mã task_id được trigger database sinh)
-            const { data: insertedTasks, error: tasksError } = await client
-                .from("tasks")
-                .insert(taskInserts)
-                .select("task_id, task_no, task_title");
-
+            const { error: tasksError } = await client.from("tasks").insert(taskInserts);
             if (tasksError) {
                 console.error("[TimelineEngine] Lỗi lưu tasks vào Supabase:", tasksError);
                 throw new Error(`Lỗi khi lưu danh sách công việc vào Supabase: ${tasksError.message}`);
             }
 
-            let dbTasks = insertedTasks;
-            if (!dbTasks || !dbTasks.length) {
-                const { data: fetchedTasks } = await client
-                    .from("tasks")
-                    .select("task_id, task_no, task_title")
-                    .eq("event_id", targetEventId)
-                    .gte("task_no", nextTaskNo)
-                    .order("task_no", { ascending: true });
-                dbTasks = fetchedTasks || [];
-            }
-
-            // 6. Xây dựng danh sách phân công với task_id chuẩn xác từ database
-            const assignmentInserts = [];
-            (dbTasks || []).forEach((dbTask, i) => {
-                const t = tasks.find(item => item.db_task_no === dbTask.task_no) || tasks[i];
-                if (!t) return;
-                t.db_task_id = dbTask.task_id;
-
-                const roleName = this.normalizeTaskRole(t.roles_required);
-
-                assignmentInserts.push({
-                    task_id: dbTask.task_id,
-                    role: roleName,
-                    member_id: t.assignee || null,
-                    assignment_state: t.assignee ? "assigned" : "unassigned",
-                    is_done: false
-                });
-            });
-
             if (assignmentInserts.length) {
                 const { error: assignError } = await client.from("task_assignments").insert(assignmentInserts);
                 if (assignError) {
-                    console.error("[TimelineEngine] Lỗi lưu phân công vào Supabase:", assignError);
-                    throw new Error(`Lỗi khi lưu phân công người phụ trách vào Supabase: ${assignError.message}`);
+                    console.warn("[TimelineEngine] Lỗi lưu phân công vào Supabase:", assignError);
                 }
             }
 
@@ -687,27 +563,8 @@
                 event_id: targetEventId,
                 event_label: eventPayload.event_label,
                 task_count: tasks.length,
-                tasks: dbTasks?.length ? dbTasks : taskInserts
+                tasks: taskInserts
             };
-        }
-
-        /**
-         * Trích xuất và giải mã khối timeline_data từ phản hồi của AI
-         */
-        async parseTimelineFromAI(messageContent) {
-            if (!messageContent || typeof messageContent !== "string") return null;
-            const match = messageContent.match(/```timeline_data\s*([\s\S]*?)\s*```/);
-            if (!match) return null;
-            try {
-                const parsed = JSON.parse(match[1]);
-                if (parsed.tasks && parsed.tasks.length >= 1) {
-                    const planResult = await this.planTimeline(parsed, parsed.tasks);
-                    if (planResult.ok) return planResult;
-                }
-            } catch (err) {
-                console.warn("[TimelineEngine] Lỗi phân tích timeline_data:", err);
-            }
-            return null;
         }
     }
 

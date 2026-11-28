@@ -70,14 +70,30 @@ const DOM = {
 
     detailContent: document.getElementById("memberDetailContent"),
 
-    closeDetail: document.getElementById("closeDetailPanel")
+    closeDetail: document.getElementById("closeDetailPanel"),
+
+    removeConfirmModal: document.getElementById("removeMemberConfirmModal"),
+
+    removeConfirmTitle: document.getElementById("removeMemberConfirmTitle"),
+
+    removeConfirmStepOne: document.getElementById("removeMemberConfirmStepOne"),
+
+    removeConfirmStepTwo: document.getElementById("removeMemberConfirmStepTwo"),
+
+    removeConfirmName: document.getElementById("removeMemberConfirmName"),
+
+    removeConfirmNameFinal: document.getElementById("removeMemberConfirmNameFinal"),
+
+    continueMemberRemoval: document.getElementById("continueMemberRemoval"),
+
+    confirmMemberRemoval: document.getElementById("confirmMemberRemoval")
 };
+
+let pendingMemberRemoval = null;
 
 if (DOM.openAddButton) {
     DOM.openAddButton.hidden = true;
 }
-
-
 /* =====================================================
    4. LOAD MEMBERS FROM DATABASE
 ===================================================== */
@@ -196,7 +212,7 @@ async function loadMembers() {
         });
 
         await loadWorkspaceInvitations(user);
-        members = members.filter(member => {
+        const workspaceMembers = members.filter(member => {
             if (member.removedFromWorkspace) return false;
             const belongsToWorkspace = currentWorkspace?.workspace_id &&
                 String(member.workspaceId) === String(currentWorkspace.workspace_id);
@@ -205,6 +221,7 @@ async function loadMembers() {
                 String(currentAccountMemberId) === String(member.id);
             return belongsToWorkspace || hasLegacyWorkspaceLink || isCurrentMember;
         });
+        members = workspaceMembers;
         renderMembers();
         updateMemberCounts();
     } catch (error) {
@@ -481,14 +498,6 @@ function canUpdateMember(memberId) {
             String(currentAccountMemberId) === String(memberId));
 }
 
-function canRemoveMemberCheck(member) {
-    if (!member) return false;
-    if (!currentAccountIsTeamLeader) return false;
-    if (isTeamLeaderRole(member.role)) return false;
-    if (currentAccountMemberId != null && String(member.id) === String(currentAccountMemberId)) return false;
-    return true;
-}
-
 
 /* =====================================================
    6. RENDER MEMBER TABLE
@@ -575,28 +584,15 @@ function renderMembers() {
             </td>
 
             <td>
-                <div class="table-actions">
-                    <button
-                        type="button"
-                        class="member-action-btn"
-                        data-action="detail"
-                        data-id="${escapeHTML(member.id)}"
-                        title="Xem chi tiết"
-                    >
-                        <i data-lucide="ellipsis"></i>
-                    </button>
-                    ${canRemoveMemberCheck(member) ? `
-                        <button
-                            type="button"
-                            class="table-action-delete"
-                            data-action="remove-member"
-                            data-id="${escapeHTML(member.id)}"
-                            title="Xóa thành viên khỏi workspace"
-                        >
-                            <i data-lucide="trash-2"></i>
-                        </button>
-                    ` : ""}
-                </div>
+                <button
+                    type="button"
+                    class="member-action-btn"
+                    data-action="detail"
+                    data-id="${escapeHTML(member.id)}"
+                    title="Xem chi tiết"
+                >
+                    <i data-lucide="ellipsis"></i>
+                </button>
             </td>
 
         `;
@@ -803,7 +799,10 @@ function renderMemberDetail(member) {
     );
     const availability = renderAvailabilitySummary(member.availability || []);
     const canEditMember = canUpdateMember(member.id);
-    const canRemoveMember = canRemoveMemberCheck(member);
+    const canRemoveMember = workspaceMemberRemovalReady &&
+        currentUserCanManageWorkspace &&
+        !isTeamLeaderRole(member.role) &&
+        String(member.id) !== String(currentAccountMemberId);
 
     DOM.detailContent.innerHTML = `
 
@@ -1121,16 +1120,6 @@ function openUpdateMemberModal(memberId) {
 
     // Điền thông tin vào form dựa trên name của input.
     fillForm(DOM.updateForm, member);
-    const nameInput = DOM.updateForm.querySelector('[name="memberName"]');
-    if (nameInput) {
-        nameInput.value = member.name || member.member_label || "";
-    }
-    const modalRemoveBtn = document.getElementById("modalRemoveMember");
-    if (modalRemoveBtn) {
-        const canRemove = canRemoveMemberCheck(member);
-        modalRemoveBtn.style.display = canRemove ? "inline-block" : "none";
-        modalRemoveBtn.dataset.id = member.id;
-    }
     initializeAvailability(member.availability || {});
     showAvailabilityMessage("");
 
@@ -1343,27 +1332,7 @@ document.addEventListener("click", event => {
             }
         });
         availabilityByDay[day] = ranges;
-
-        // Cập nhật giao diện trực tiếp tại nút bấm mà không re-render innerHTML để giữ nguyên vị trí cuộn
-        const isNowSelected = selectedHours.has(hour);
-        hourButton.classList.toggle("is-selected", isNowSelected);
-        hourButton.setAttribute("aria-pressed", String(isNowSelected));
-
-        const hidden = document.getElementById("availabilityValue");
-        if (hidden) {
-            const selectedDays = Object.keys(availabilityByDay)
-                .filter(d => Object.hasOwn(AVAILABILITY_DAY_NAMES, d))
-                .sort((a, b) => Number(a) - Number(b));
-            const normalized = Object.fromEntries(
-                selectedDays.map(d => [d, availabilityByDay[d] || []])
-            );
-            hidden.value = JSON.stringify(normalized);
-        }
-
-        const weekdayBtn = document.querySelector(`.weekday-list [data-availability-day="${day}"]`);
-        if (weekdayBtn) {
-            weekdayBtn.classList.toggle("has-hours", ranges.length > 0);
-        }
+        renderAvailabilitySlots();
     }
 });
 
@@ -1516,21 +1485,12 @@ document.addEventListener("click", event => {
 
     const removeMemberButton = event.target.closest("#removeMemberFromWorkspace");
     if (removeMemberButton) {
-        removeWorkspaceMember(removeMemberButton.dataset.id, removeMemberButton);
+        openRemoveMemberConfirmation(removeMemberButton.dataset.id, removeMemberButton);
     }
 
-    const modalRemoveMemberBtn = event.target.closest("#modalRemoveMember");
-    if (modalRemoveMemberBtn) {
-        removeWorkspaceMember(modalRemoveMemberBtn.dataset.id, modalRemoveMemberBtn);
+    if (event.target.closest("#cancelMemberRemoval")) {
+        pendingMemberRemoval = null;
     }
-
-    const tableDeleteBtn = event.target.closest('[data-action="remove-member"]');
-    if (tableDeleteBtn) {
-        event.stopPropagation();
-        removeWorkspaceMember(tableDeleteBtn.dataset.id, tableDeleteBtn);
-        return;
-    }
-
 
     // Đóng modal
     const closeButton = event.target.closest(
@@ -1550,20 +1510,21 @@ document.addEventListener("click", event => {
 
     // Nhấn ra ngoài modal để đóng
     if (event.target.classList.contains("modal-overlay")) {
-
         event.target.hidden = true;
-
+        if (event.target === DOM.removeConfirmModal) {
+            pendingMemberRemoval = null;
+        }
     }
 
 });
 
-async function removeWorkspaceMember(memberId, button) {
+function openRemoveMemberConfirmation(memberId, button) {
     const member = members.find(item => String(item.id) === String(memberId));
     if (!member) {
         window.alert("Không tìm thấy thành viên cần xóa.");
         return;
     }
-    if (!currentAccountIsTeamLeader && !currentUserCanManageWorkspace) {
+    if (!currentUserCanManageWorkspace) {
         window.alert("Chỉ trưởng nhóm mới có thể xóa thành viên khác khỏi workspace.");
         return;
     }
@@ -1572,10 +1533,38 @@ async function removeWorkspaceMember(memberId, button) {
         return;
     }
 
-    const confirmed = window.confirm(
-        `Xóa ${member.name || "thành viên này"} khỏi workspace? Tài khoản và lịch sử công việc sẽ được giữ lại.`
-    );
-    if (!confirmed) return;
+    pendingMemberRemoval = { memberId, button };
+    const memberName = member.name || "thành viên này";
+    DOM.removeConfirmName.textContent = memberName;
+    DOM.removeConfirmNameFinal.textContent = memberName;
+    DOM.removeConfirmStepOne.hidden = false;
+    DOM.removeConfirmStepTwo.hidden = true;
+    DOM.continueMemberRemoval.hidden = false;
+    DOM.confirmMemberRemoval.hidden = true;
+    DOM.removeConfirmTitle.textContent = "Xác nhận xóa thành viên";
+    DOM.removeConfirmModal.hidden = false;
+}
+
+DOM.continueMemberRemoval?.addEventListener("click", () => {
+    if (!pendingMemberRemoval) return;
+    DOM.removeConfirmStepOne.hidden = true;
+    DOM.removeConfirmStepTwo.hidden = false;
+    DOM.continueMemberRemoval.hidden = true;
+    DOM.confirmMemberRemoval.hidden = false;
+    DOM.removeConfirmTitle.textContent = "Xác nhận xóa lần cuối";
+});
+
+DOM.confirmMemberRemoval?.addEventListener("click", async () => {
+    if (!pendingMemberRemoval) return;
+    const { memberId, button } = pendingMemberRemoval;
+    pendingMemberRemoval = null;
+    DOM.removeConfirmModal.hidden = true;
+    await removeWorkspaceMember(memberId, button);
+});
+
+async function removeWorkspaceMember(memberId, button) {
+    const member = members.find(item => String(item.id) === String(memberId));
+    if (!member) return;
 
     button.disabled = true;
     button.textContent = "Đang xóa…";
@@ -1586,7 +1575,6 @@ async function removeWorkspaceMember(memberId, button) {
         if (error) throw error;
 
         DOM.detailPanel.hidden = true;
-        closeUpdateMemberModal();
         currentMemberId = null;
         await loadMembers();
         window.alert(`${member.name || "Thành viên"} đã được xóa khỏi workspace.`);
@@ -1600,7 +1588,6 @@ async function removeWorkspaceMember(memberId, button) {
         }
     }
 }
-
 
 /* =====================================================
    14. CREATE WORKSPACE MEMBER ACCOUNT
@@ -1884,9 +1871,8 @@ function fillForm(form, data) {
             Array.from(field).forEach(input => {
 
                 if (input.type === "checkbox") {
-                    const normalizedInput = normalizeMemberGroup(input.value).toLowerCase();
                     input.checked = Array.isArray(value)
-                        ? value.some(v => normalizeMemberGroup(v).toLowerCase() === normalizedInput)
+                        ? value.includes(input.value)
                         : false;
                 }
 

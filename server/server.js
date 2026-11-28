@@ -6,6 +6,7 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const WEB = path.join(ROOT, "frontend");
 const ALGO = path.join(ROOT, "algorithm");
+const { handleAceChat, handleTimelineChat } = require("../api/_ace");
 
 function loadEnv(file) {
   const env = {};
@@ -28,14 +29,30 @@ const TYPES = {
 
 const server = http.createServer((req, res) => {
   const urlPath = decodeURIComponent(req.url.split("?")[0]);
+
+  // API AI: key chỉ nằm ở server (.env), không đưa ra trình duyệt
+  //  - /api/ace-chat      -> Gemini (chatbot ACE)
+  //  - /api/timeline-chat -> Groq   (tạo timeline sự kiện)
+  const aiHandlers = { "/api/ace-chat": handleAceChat, "/api/timeline-chat": handleTimelineChat };
+  if (aiHandlers[urlPath]) {
+    if (req.method !== "POST") { res.writeHead(405, { Allow: "POST" }); return res.end(); }
+    let raw = "";
+    req.on("data", chunk => {
+      raw += chunk;
+      if (raw.length > 200000) req.destroy();
+    });
+    req.on("end", async () => {
+      let body = null;
+      try { body = JSON.parse(raw); } catch (e) { /* body = null -> 400 */ }
+      const result = await aiHandlers[urlPath]({ authHeader: req.headers.authorization, body, env });
+      res.writeHead(result.status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      res.end(JSON.stringify(result.body));
+    });
+    return;
+  }
   if (urlPath === "/config.js") {
     res.writeHead(200, { "Content-Type": TYPES[".js"], "Cache-Control": "no-store" });
-    return res.end(`window.APP_CONFIG = ${JSON.stringify({
-      GROQ_API_KEY: env.GROQ_API_KEY || "",
-      GROQ_SUPPORT_API_KEY: env.GROQ_SUPPORT_API_KEY || env.GROQ_API_KEY || "",
-      GROQ_SUPPORT_MODEL: env.GROQ_SUPPORT_MODEL || "qwen/qwen3.8-27b",
-      GEMINI_API_KEY: env.GEMINI_API_KEY || ""
-    })};`);
+    return res.end("window.APP_CONFIG = {};");
   }
 
   // Cho phép truy cập demo thuật toán tại /algorithm/

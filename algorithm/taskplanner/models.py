@@ -1,6 +1,7 @@
 """Cấu trúc dữ liệu dùng chung: Task, Member, hằng số và hàm thời gian."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -44,7 +45,14 @@ class Task:
     on_air: Optional[datetime] = None                      # giờ đăng / diễn ra
     deadline: Optional[datetime] = None                    # hạn nộp (nháp)
     feedback_due: Optional[datetime] = None                # hạn feedback xong
-    status: str = "todo"                                   # todo | doing | done
+    status: str = "todo"                                   # todo | doing | waiting_feedback | updated | done (xem workflow.py)
+    draft_ref: str = ""                                    # link/tên file bản nháp thành viên đã gửi
+    draft_at: Optional[datetime] = None
+    feedback_note: str = ""
+    feedback_by: str = ""                                  # id người đã feedback (trưởng ban hoặc người cùng chuyên môn)
+    feedback_at: Optional[datetime] = None
+    final_ref: str = ""                                    # link/tên file bản đã sửa theo feedback
+    final_at: Optional[datetime] = None
     assignee: Optional[str] = None
     backup: Optional[str] = None
     locked: bool = False                                   # giữ nguyên người làm (what-if)
@@ -107,3 +115,14 @@ def aware(dt: datetime) -> datetime:
 
 def hours_between(a: datetime, b: datetime) -> float:
     return (aware(b) - aware(a)).total_seconds() / 3600
+
+
+def round_hours(h: float) -> int:
+    """Giờ làm việc luôn là SỐ NGUYÊN: làm tròn lên, tối thiểu 1 (0.33h, 0.25h -> 1h)."""
+    return max(1, math.ceil(round(h, 6)))
+
+
+def format_hours(h: float) -> str:
+    """1 -> '1h', 2 -> '2h', 48 -> '2 ngày' (chỉ khi tròn ngày)."""
+    h = round_hours(h)
+    return f"{h // 24} ngày" if h % 24 == 0 else f"{h}h"

@@ -72,15 +72,6 @@
                                     </button>
                                 </nav>
                             </div>
-                            <div class="filter-field">
-                                <label for="taskSort">Sắp xếp theo</label>
-                                <select id="taskSort">
-                                    <option value="deadline_asc">Hạn chót gần nhất</option>
-                                    <option value="deadline_desc">Hạn chót xa nhất</option>
-                                    <option value="priority_desc">Độ ưu tiên cao nhất</option>
-                                    <option value="title_asc">Tên công việc (A-Z)</option>
-                                </select>
-                            </div>
                             <button type="button" class="text-btn" id="resetTaskFilters">Đặt lại bộ lọc</button>
                         </section>
                     </div>
@@ -148,9 +139,17 @@
                     <span class="team-deadline-icon"><i data-lucide="calendar-clock"></i></span>
                     <div>
                         <h2 id="teamUpcomingTaskAlertTitle">Công việc sắp đến hạn</h2>
-                        <p>Công việc chưa hoàn thành có deadline trong hôm nay và 3 ngày tới.</p>
+                        <p>Công việc chưa hoàn thành có deadline trong <span id="teamUpcomingTaskDaysLabel">3</span> ngày tới (tính cả hôm nay).</p>
                     </div>
                     <strong class="team-deadline-count" id="teamUpcomingTaskAlertCount">0</strong>
+                </div>
+                <div class="team-deadline-controls">
+                    <label class="team-deadline-range">
+                        <span>Lọc trong</span>
+                        <input id="teamUpcomingTaskDays" type="number" min="0" step="1" value="3"
+                            aria-label="Lọc công việc sắp đến hạn trong bao nhiêu ngày">
+                        <span>ngày tới</span>
+                    </label>
                 </div>
                 <div class="team-deadline-list" id="teamUpcomingTaskAlertList"></div>
             </section>
@@ -293,9 +292,9 @@
         </section>
     </div>
 
+    <script src="../js/sidebar.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="../js/supabase.js"></script>
-    <script src="../js/sidebar.js?v=2.3"></script>
     <script src="../js/task-comments.js"></script>
     <script src="../js/my-tasks.js"></script>
     <script>

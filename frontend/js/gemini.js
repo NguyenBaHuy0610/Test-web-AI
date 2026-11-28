@@ -1,6 +1,7 @@
 /**
- * AECPT - GEMINI FLASH AI SERVICE
- * Hỗ trợ Gemini 3.8 Flash cùng hệ thống Fallback thông minh (3.7 / 3.5 / 3.1-lite)
+ * AECPT - DASHBOARD AI SERVICE (lập timeline sự kiện)
+ * Chạy bằng Groq thông qua server (/api/timeline-chat) nên không cần nhập API key ở trình duyệt.
+ * (Tên lớp GeminiService được giữ lại để không phải sửa các chỗ gọi cũ.)
  * Giới hạn phạm vi: CHỈ CÓ QUYỀN TRUY CẬP VÀO 1 SỰ KIỆN ĐANG DIỄN RA
  * Nguyên tắc nghiêm ngặt: TUYỆT ĐỐI KHÔNG BỊA ĐẶT THÔNG TIN (ANTI-HALLUCINATION)
  */
@@ -12,8 +13,8 @@
     const CONVERSATIONS_KEY = "mediatask_conversations";
     const ACTIVE_EVENT_KEY = "mediatask_active_event_id";
 
-    // API Key được cung cấp từ APP_CONFIG hoặc do người dùng nhập
-    const DEFAULT_API_KEY = (window.APP_CONFIG && window.APP_CONFIG.GEMINI_API_KEY) || "";
+    // API Key được cung cấp bởi người dùng
+    const DEFAULT_API_KEY = "";
 
     // Danh sách model Flash theo thứ tự ưu tiên (hỗ trợ chuyển đổi khi gặp 429 Quota hoặc 503 Bận)
     const MODELS = [
@@ -24,31 +25,21 @@
         "gemini-flash-latest"
     ];
 
-    function isEventFinished(event) {
-        if (window.AECPTAiUtils?.isEventFinished) {
-            return window.AECPTAiUtils.isEventFinished(event);
-        }
-        if (!event) return true;
-        if (event.is_completed === true) return true;
-        if (event.status === "completed" || event.status === "finished" || event.status === "cancelled") return true;
-        if (event.last_on_air_date) {
-            const now = new Date();
-            const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-            if (String(event.last_on_air_date).slice(0, 10) < todayLocal) return true;
-        }
-        return false;
-    }
-
-    function sanitizeAiRoles(text) {
-        return window.AECPTAiUtils?.sanitizeAiRoles ? window.AECPTAiUtils.sanitizeAiRoles(text) : text;
-    }
-
     class GeminiService {
         constructor() {
             this.apiKey = localStorage.getItem(STORAGE_KEY) || DEFAULT_API_KEY;
             this.currentModel = "gemini-3.8-flash";
             this.activeEventId = localStorage.getItem(ACTIVE_EVENT_KEY) || null;
             this.eventsCache = null;
+            this.savedConversations = [];
+        }
+
+        getSavedConversations() {
+            return Array.isArray(this.savedConversations) ? this.savedConversations : [];
+        }
+
+        setSavedConversations(conversations) {
+            this.savedConversations = Array.isArray(conversations) ? conversations : [];
         }
 
         getApiKey() {
@@ -65,8 +56,13 @@
             }
         }
 
+        isLeader() {
+            const role = String(window.appUser?.role || "").toLowerCase();
+            return role === "leader" || role.includes("trưởng nhóm");
+        }
+
         hasApiKey() {
-            return Boolean(this.getApiKey());
+            return true; // key AI nằm ở server
         }
 
         async requestApiKey() {
@@ -83,21 +79,16 @@
             return null;
         }
 
-        getActiveEventId(userId) {
-            const uid = userId || window.appUser?.id;
-            const userKey = uid ? `mediatask_active_event_id_${uid}` : null;
-            return (userKey && localStorage.getItem(userKey)) || this.activeEventId || localStorage.getItem(ACTIVE_EVENT_KEY) || null;
+        getActiveEventId() {
+            return this.activeEventId || localStorage.getItem(ACTIVE_EVENT_KEY) || null;
         }
 
-        setActiveEventId(eventId, userId) {
-            const uid = userId || window.appUser?.id;
+        setActiveEventId(eventId) {
             this.activeEventId = eventId ? String(eventId).trim() : null;
             if (this.activeEventId) {
                 localStorage.setItem(ACTIVE_EVENT_KEY, this.activeEventId);
-                if (uid) localStorage.setItem(`mediatask_active_event_id_${uid}`, this.activeEventId);
             } else {
                 localStorage.removeItem(ACTIVE_EVENT_KEY);
-                if (uid) localStorage.removeItem(`mediatask_active_event_id_${uid}`);
             }
         }
 
@@ -113,17 +104,10 @@
                     return this.eventsCache;
                 }
 
-                let query = client
+                const { data, error } = await client
                     .from("events")
-                    .select("event_id, event_label, event_category, category_note, n_tasks, first_on_air_date, last_on_air_date, is_completed, status, workspace_id")
+                    .select("event_id, event_label, event_category, category_note, n_tasks, first_on_air_date, last_on_air_date, is_completed, status")
                     .order("event_id", { ascending: true });
-
-                const wsId = window.appUser?.workspaceId;
-                if (wsId) {
-                    query = query.eq("workspace_id", wsId);
-                }
-
-                const { data, error } = await query;
 
                 if (error) {
                     console.error("[Gemini] Lỗi tải danh sách sự kiện:", error);
@@ -141,76 +125,53 @@
         /**
          * Ưu tiên sự kiện active trong workspace, sau đó dùng lựa chọn lưu cục bộ.
          */
-        async getOrDetectOngoingEvent(currentUser) {
-            const user = currentUser || window.appUser;
+        async getOrDetectOngoingEvent() {
             const events = await this.getEventsList();
             if (!events.length) return null;
 
-            const availableEvents = events.filter(event => !isEventFinished(event));
-            if (!availableEvents.length) {
-                this.setActiveEventId(null, user?.id);
-                return null;
-            }
-
-            const activeEventIds = new Set(availableEvents.map(e => String(e.event_id)));
-
-            // 1. Ưu tiên sự kiện đang được chọn/lưu của user
-            const savedId = this.getActiveEventId(user?.id);
-            if (savedId && activeEventIds.has(String(savedId))) {
-                const found = availableEvents.find(e => e.event_id === savedId);
-                if (found) {
-                    this.setActiveEventId(found.event_id, user?.id);
-                    return found;
-                }
-            }
-
-            // 2. Tìm sự kiện active
+            const availableEvents = events.filter(event => event.is_completed !== true);
             const activeEvent = availableEvents.find(event => event.status === "active");
             if (activeEvent) {
-                this.setActiveEventId(activeEvent.event_id, user?.id);
+                this.setActiveEventId(activeEvent.event_id);
                 return activeEvent;
             }
 
-            // 3. Fallback: Lấy sự kiện chưa hoàn thành gần nhất
-            const selected = availableEvents[availableEvents.length - 1] || null;
+            const savedId = this.getActiveEventId();
+            if (savedId) {
+                const found = availableEvents.find(e => e.event_id === savedId);
+                if (found) return found;
+            }
+
+            const today = new Date().toISOString().split("T")[0];
+            const activeByDate = availableEvents.find(e => {
+                if (!e.first_on_air_date || !e.last_on_air_date) return false;
+                return today >= e.first_on_air_date && today <= e.last_on_air_date;
+            });
+
+            const selected = activeByDate ||
+                availableEvents.find(e => e.event_id === "EVT_10") ||
+                availableEvents[availableEvents.length - 1] ||
+                null;
             if (selected) {
-                this.setActiveEventId(selected.event_id, user?.id);
+                this.setActiveEventId(selected.event_id);
             } else {
-                this.setActiveEventId(null, user?.id);
+                this.setActiveEventId(null);
             }
             return selected;
         }
 
         /**
          * Lấy ngữ cảnh CHỈ CỦA DUY NHẤT 1 SỰ KIỆN ĐANG DIỄN RA từ Supabase
-         * Tuyệt đối không lấy dữ liệu các sự kiện khác hoặc đã hoàn thành.
+         * Tuyệt đối không lấy dữ liệu các sự kiện khác.
          */
         async getSingleEventContext(targetEventId) {
             try {
                 const client = window.supabaseClient;
                 if (!client) return null;
 
-                let event = null;
-                if (targetEventId) {
-                    const { data, error } = await client
-                        .from("events")
-                        .select("*")
-                        .eq("event_id", targetEventId)
-                        .maybeSingle();
-
-                    if (error || !data || isEventFinished(data)) {
-                        return null;
-                    }
-                    const userWsId = window.appUser?.workspaceId;
-                    if (userWsId && data.workspace_id && data.workspace_id !== userWsId) {
-                        return null;
-                    }
-                    event = data;
-                } else {
-                    event = await this.getOrDetectOngoingEvent();
-                }
-
-                if (!event || isEventFinished(event)) return null;
+                const events = await this.getEventsList();
+                const event = events.find(e => e.event_id === targetEventId) || await this.getOrDetectOngoingEvent();
+                if (!event) return null;
 
                 const eventId = event.event_id;
 
@@ -258,14 +219,64 @@
                     assignmentsByTask.get(a.task_id).push(a);
                 });
 
+                // 2b. Lấy tài liệu đính kèm của sự kiện (nếu có) và trích xuất nội dung
+                let attachmentText = "";
+                try {
+                    const { data: eventAtts } = await client
+                        .from("event_attachments")
+                        .select("file_name, storage_path, file_type")
+                        .eq("event_id", eventId)
+                        .order("created_at", { ascending: false })
+                        .limit(3);
+
+                    if (eventAtts && eventAtts.length) {
+                        const parsedParts = [];
+                        for (const att of eventAtts) {
+                            if (!att.storage_path) continue;
+                            const { data: blob, error: dlErr } = await client.storage
+                                .from("event-attachments")
+                                .download(att.storage_path);
+                            if (dlErr || !blob) continue;
+                            let extracted = "";
+                            if (window.FileParser && typeof window.FileParser.parseFile === "function") {
+                                try {
+                                    const fileObj = new File([blob], att.file_name || "document", {
+                                        type: att.file_type || blob.type || "application/octet-stream"
+                                    });
+                                    extracted = await window.FileParser.parseFile(fileObj);
+                                } catch (parseErr) {
+                                    console.warn("[Gemini] Không thể đọc file đính kèm:", att.file_name, parseErr);
+                                }
+                            } else if (/\.(txt|md)$/i.test(att.file_name || "")) {
+                                extracted = await blob.text().catch(() => "");
+                            }
+                            if (extracted && extracted.trim()) {
+                                const clipped = extracted.trim().slice(0, 6000);
+                                parsedParts.push(`--- Tài liệu: ${att.file_name} ---\n${clipped}`);
+                            } else {
+                                parsedParts.push(`--- Tài liệu đính kèm: ${att.file_name} (chưa trích xuất được nội dung văn bản) ---`);
+                            }
+                        }
+                        if (parsedParts.length) {
+                            attachmentText = parsedParts.join("\n\n");
+                        }
+                    }
+                } catch (attErr) {
+                    console.warn("[Gemini] Không tải được event_attachments:", attErr);
+                }
+
                 // 3. Xây dựng khối dữ liệu sự kiện chi tiết, chính xác 100%
                 let text = `=== DỮ LIỆU SỰ KIỆN DUY NHẤT ĐƯỢC PHÉP TRUY CẬP ===\n`;
                 text += `Mã sự kiện: ${event.event_id}\n`;
                 text += `Tên sự kiện: ${event.event_label}\n`;
                 text += `Thể loại: ${event.event_category || "Chưa phân loại"}\n`;
-                text += `Ghi chú nội dung: ${event.category_note || "Không có"}\n`;
+                text += `Ghi chú / Mô tả sự kiện: ${event.category_note || "Không có"}\n`;
                 text += `Thời gian On-air: Từ ${event.first_on_air_date || "Chưa rõ"} đến ${event.last_on_air_date || "Chưa rõ"}\n`;
-                text += `Tổng số công việc trong sự kiện: ${tasks?.length || 0}\n\n`;
+                text += `Tổng số công việc trong sự kiện: ${tasks?.length || 0}\n`;
+                if (attachmentText) {
+                    text += `\n=== NỘI DUNG TÀI LIỆU ĐÍNH KÈM SỰ KIỆN ===\n${attachmentText}\n`;
+                }
+                text += `\n`;
 
                 text += `=== DANH SÁCH CHI TIẾT TỪNG CÔNG VIỆC TRONG SỰ KIỆN (${tasks?.length || 0} tasks) ===\n`;
 
@@ -323,11 +334,7 @@
         /**
          * Gửi tin nhắn đến Gemini Flash với chế độ cách ly 1 sự kiện và chống bịa đặt tuyệt đối
          */
-        async sendMessage(promptText, chatHistory = [], forcedEventId = null, attachments = []) {
-            const key = this.getApiKey();
-            if (!key) {
-                throw new Error("Chưa có API Key. Vui lòng kiểm tra lại cấu hình.");
-            }
+        async sendMessage(promptText, chatHistory = [], forcedEventId = null) {
 
             const targetEventId = forcedEventId || this.getActiveEventId();
             const eventContextData = await this.getSingleEventContext(targetEventId);
@@ -337,7 +344,9 @@
             }
 
             const { event, contextText } = eventContextData;
-            this.setActiveEventId(event.event_id, window.appUser?.id);
+            this.setActiveEventId(event.event_id);
+
+            const isLeader = this.isLeader();
 
             // SYSTEM INSTRUCTION NGHIÊM NGẶT - CHỐNG BỊA ĐẶT THÔNG TIN & HỖ TRỢ LẬP TIMELINE
             const systemInstruction = 
@@ -351,41 +360,13 @@
                 `3. NẾU NGƯỜI DÙNG HỎI VỀ SỰ KIỆN KHÁC, CÔNG VIỆC KHÔNG CÓ TRONG DANH SÁCH, HOẶC THÔNG TIN KHÔNG ĐƯỢC ĐỀ CẬP:\n` +
                 `   -> Bạn PHẢI TỪ CHỐI THẲNG THẮN VÀ LỊCH SỰ: "Thông tin này không có trong dữ liệu của sự kiện ${event.event_label}. Tôi chỉ có quyền truy cập vào dữ liệu của sự kiện đang diễn ra này và tuyệt đối không được cung cấp thông tin ngoài phạm vi."\n` +
                 `4. Nếu trường dữ liệu ghi "Chưa phân công" hoặc không có hạn chót, phải trả lời chính xác là "Chưa phân công" hoặc "Chưa có hạn chót", KHÔNG ĐƯỢC tự bịa tên người hay ngày tháng.\n\n` +
-                `TÍNH NĂNG ĐẶC BIỆT - LẬP KẾ HOẠCH & TIMELINE CHO SỰ KIỆN THEO GÓI DẠNG BẢNG:\n` +
-                `Khi người dùng yêu cầu "lập timeline", "tạo timeline", "tạo kế hoạch sự kiện", gửi ngày bắt đầu/kết thúc hoặc tóm tắt sự kiện, bạn hãy hỗ trợ theo đúng quy trình chuẩn hóa sau:\n\n` +
-                `1. THU THẬP THÔNG TIN TỐI GIẢN (KHÔNG ĐƯỢC HỎI RƯỜM RÀ):\n` +
-                `   - Người dùng CHỈ CẦN cung cấp 3 thông tin: (1) Ngày & giờ bắt đầu, (2) Ngày & giờ kết thúc, (3) Tóm tắt nội dung / Brief sự kiện.\n` +
-                `   - NẾU NGƯỜI DÙNG CHƯA ĐẶT TÊN SỰ KIỆN: Bạn hãy TỰ ĐỘNG trích xuất hoặc đề xuất một Tên sự kiện súc tích, chuyên nghiệp dựa trên tóm tắt đó mà KHÔNG ĐƯỢC hỏi lại rườm rà làm mất thời gian người dùng.\n` +
-                `   - NẾU THIẾU Ngày bắt đầu, Ngày kết thúc hoặc Tóm tắt sự kiện: Chỉ hỏi lại ngắn gọn ĐÚNG phần thông tin còn thiếu.\n\n` +
-                `2. QUY TẮC HIỂN THỊ DẠNG BẢNG CHO TỪNG GÓI (BẮT BUỘC TUÂN THỦ 100% - TUYỆT ĐỐI KHÔNG DÙNG DẠNG LIỆT KÊ TỪNG DÒNG VĂN BẢN):\n` +
-                `   - Khi đã có thông tin thời gian và tóm tắt sự kiện, hãy LẬP TỨC GỢI Ý 2-3 GÓI CÔNG VIỆC PHÙ HỢP (ví dụ: Gói Tinh gọn, Gói Tiêu chuẩn, Gói Nâng cao/Toàn diện).\n` +
-                `   - QUY TẮC BẮT BUỘC VỀ VAI TRÒ (ROLES) - TUYỆT ĐỐI KHÔNG DÙNG VAI TRÒ "MANAGER":\n` +
-                `     Chỉ được phép sử dụng DUY NHẤT 5 ban chức năng của Multimedia AECPT và vai trò All:\n` +
-                `       * Content (Nội dung, bài viết, kịch bản, kế hoạch truyền thông)\n` +
-                `       * Design (Thiết kế đồ họa, poster, banner, visual)\n` +
-                `       * Video (hoặc Edit - Quay dựng video, phóng sự, teaser, recap)\n` +
-                `       * Photo (Nhiếp ảnh, chụp hình, hậu kỳ ảnh)\n` +
-                `       * Tech (hoặc Technician - Kỹ thuật âm thanh, ánh sáng, livestream, setup thiết bị)\n` +
-                `       * All (Toàn bộ ban phối hợp trực tiếp)\n` +
-                `     TUYỆT ĐỐI CẤM SỬ DỤNG VAI TRÒ "Manager", "Quản lý", "Marketing", "Leader", "Admin" trong mọi bảng Markdown và dữ liệu JSON timeline_data!\n` +
-                `     Bất kỳ công việc nào mang tính điều phối, quản lý tiến độ, xây dựng chiến lược, nghiên cứu, quản lý KOL/KOC, liên hệ đối tác, hoặc báo cáo tài chính/tổng kết, BẮT BUỘC phân bổ cho vai trò "Content" hoặc "All", TUYỆT ĐỐI KHÔNG TỰ BỊA RA VAI TRÒ "Manager"!\n` +
-                `     KHI NGƯỜI DÙNG YÊU CẦU ĐIỀU CHỈNH / ĐỔI TASK / THAY ĐỔI CÔNG VIỆC: Tuyệt đối giữ đúng quy tắc trên, không bao giờ được thêm role Manager vào bất kỳ task nào!\n` +
-                `   - MỖI GÓI BẮT BUỘC PHẢI TRÌNH BÀY DƯỚI DẠNG BẢNG MARKDOWN ĐẦY ĐỦ VỚI ĐÚNG 7 CỘT SAU:\n` +
-                `     | STT | Tên công việc | Vai trò | Thời lượng | Phụ thuộc | Độ phức tạp | Ghi chú (Trực tiếp/Online) |\n` +
-                `     |:---:|:---|:---|:---:|:---:|:---:|:---|\n` +
-                `   - Bảng ví dụ minh họa:\n` +
-                `     | 1 | Nghiên cứu & Chọn mẫu đồ chơi | Content | 4h | Không | 2 | Online |\n` +
-                `     | 2 | Thiết kế Poster & Banner | Design | 8h | Task 1 | 2 | Online |\n` +
-                `     | 3 | Sản xuất Video hướng dẫn | Video, Content | 12h | Task 1 | 3 | Online |\n` +
-                `     | 4 | Chuẩn bị nguyên liệu & Không gian | Technician | 6h | Task 1 | 2 | Online |\n` +
-                `     | 5 | Tổ chức Workshop & Trải nghiệm | All | 4h | Task 2, Task 3, Task 4 | 3 | Trực tiếp tại sự kiện |\n` +
-                `     | 6 | Hậu kỳ ảnh & Báo cáo tổng kết | Content, Design, Video | 6h | Task 5 | 2 | Online |\n` +
-                `   - Dưới mỗi bảng của từng gói, ghi rõ: Tổng thời lượng dự kiến, Số lượng công việc, Ưu điểm chính của gói.\n` +
-                `   - Cuối tin nhắn: Mời người dùng chọn gói bằng cách trả lời nhanh (ví dụ: "Bạn muốn chọn Gói nào (Gói Tinh gọn, Gói Tiêu chuẩn hay Gói Nâng cao)? Hoặc bạn có muốn điều chỉnh công việc nào trong bảng không?").\n\n` +
-                `3. KHI NGƯỜI DÙNG CHỌN GÓI HOẶC ĐỒNG Ý ("Gói Tiêu chuẩn", "Gói 2", "OK", "Xác nhận"...):\n` +
-                `   - Nếu người dùng đồng ý với bảng thông số của gói, XUẤT NGAY khối JSON định dạng \`\`\`timeline_data ... \`\`\` ở cuối tin nhắn để kích hoạt thuật toán CPM lập timeline.\n` +
-                `   - Nếu cần xác nhận lại chi tiết kỹ thuật cho các task, CŨNG BẮT BUỘC DÙNG BẢNG MARKDOWN 7 CỘT NHƯ TRÊN ĐỂ NGƯỜI DÙNG KIỂM TRA, TUYỆT ĐỐI KHÔNG DÙNG DẠNG LIỆT KÊ VĂN BẢN TỪNG DÒNG DÀI DÒNG!\n\n` +
-                `4. CẤU TRÚC KHỐI \`\`\`timeline_data ... \`\`\` BẮT BUỘC:\n` +
+                (isLeader ? (
+                `TÍNH NĂNG ĐẶC BIỆT - LẬP KẾ HOẠCH & TIMELINE CHO SỰ KIỆN:\n` +
+                `Khi người dùng yêu cầu "lập timeline", "tạo timeline", "tạo kế hoạch sự kiện" hoặc nhấn nút Lập timeline sự kiện, bạn PHẢI tuân thủ đúng 4 quy tắc sau:\n` +
+                `- Quy tắc 1 (Kiểm tra đủ thông tin, KHÔNG ĐƯỢC ĐOÁN): Kiểm tra dữ liệu sự kiện hiện tại ở trên gồm (1) Tên sự kiện, (2) Ngày bắt đầu (` + "`first_on_air_date`" + `), (3) Ngày kết thúc (` + "`last_on_air_date`" + `), và (4) Mô tả sự kiện / Nội dung tài liệu đính kèm đủ rõ ràng để xác định các đầu việc. Nếu THIẾU bất kỳ thông tin nào (hoặc mô tả quá mơ hồ chưa rõ cần làm những việc gì), PHẢI HỎI LẠI cụ thể các thông tin còn thiếu cho đến khi đủ mới thực hiện, TUYỆT ĐỐI KHÔNG tự đoán.\n` +
+                `- Quy tắc 2 (Kiểm tra task liên quan đã tồn tại): Nếu sự kiện hiện tại ĐÃ CÓ SẴN công việc (` + "`Tổng số công việc trong sự kiện > 0`" + `), hãy liệt kê ngắn gọn các công việc hiện có liên quan và HỎI NGƯỜI DÙNG xem muốn chỉnh sửa/cập nhật/bổ sung thêm hay giữ nguyên trước khi xuất timeline mới.\n` +
+                `- Quy tắc 3 (Tạo luôn khi đã đủ thông tin): Nếu sự kiện hiện tại ĐÃ ĐỦ thông tin (có tên, ngày bắt đầu, ngày kết thúc, mô tả/tài liệu đính kèm rõ ràng) và chưa có task xung đột cần hỏi lại (hoặc người dùng đã xác nhận xong), hãy TẠO LUÔN kế hoạch và đính kèm khối JSON \`\`\`timeline_data ... \`\`\` ở cuối câu trả lời (không hỏi lại thừa). Mỗi task cần có đủ: id, name, duration (giờ, ví dụ 2d = 48), roles (content, design, photo, video, technician), depends_on, complexity (1-3), start ("creation" hoặc "event"). ĐIỀU KIỆN TIÊN QUYẾT: Phải có ít nhất 1 task.\n` +
+                `- Quy tắc 4 (Định dạng JSON bắt buộc khi xuất timeline):\n` +
                 `\`\`\`timeline_data\n` +
                 `{\n` +
                 `  "event_label": "Tên sự kiện",\n` +
@@ -393,154 +374,80 @@
                 `  "event_end": "YYYY-MM-DD HH:MM:SS",\n` +
                 `  "category_note": "Mô tả sự kiện",\n` +
                 `  "tasks": [\n` +
-                `    { "id": "T1", "name": "Nghiên cứu & Chọn mẫu", "duration": 4, "roles": ["content"], "depends_on": [], "complexity": 2, "start": "creation" },\n` +
-                `    { "id": "T2", "name": "Thiết kế Poster", "duration": 8, "roles": ["design"], "depends_on": ["T1"], "complexity": 2, "start": "creation" },\n` +
-                `    { "id": "T3", "name": "Tổ chức Workshop", "duration": 4, "roles": ["content", "design", "video", "technician"], "depends_on": ["T2"], "complexity": 3, "start": "event" }\n` +
+                `    { "id": "T1", "name": "Viết caption", "duration": 2, "roles": ["content"], "depends_on": [], "complexity": 1, "start": "creation" },\n` +
+                `    { "id": "T2", "name": "Thiết kế standee", "duration": 48, "roles": ["design"], "depends_on": [], "complexity": 3, "start": "creation" },\n` +
+                `    { "id": "T3", "name": "Chụp ảnh sự kiện", "duration": 4, "roles": ["photo"], "depends_on": [], "complexity": 2, "start": "event" }\n` +
                 `  ]\n` +
                 `}\n` +
                 `\`\`\`\n` +
-                `Hệ thống website sẽ tự động đọc khối dữ liệu này và kích hoạt thuật toán đường găng CPM, phân công thành viên và hiển thị nút Lưu vào Supabase cho người dùng.\n\n` +
-                `QUY TẮC ĐÁNH SỐ THỨ TỰ TASK VÀ CHÈN CÔNG VIỆC VÀO GIỮA (BẮT BUỘC TUÂN THỦ 100%):\n` +
-                `1. SỐ THỨ TỰ LUÔN LÀ SỐ NGUYÊN TĂNG DẦN LIÊN TỤC: Các công việc trong kế hoạch PHẢI LUÔN được đánh số theo số nguyên dương liên tục: 1, 2, 3, 4, 5... Trong JSON timeline_data, mã id PHẢI LUÔN là "T1", "T2", "T3", "T4"... tương ứng với số thứ tự.\n` +
-                `2. TUYỆT ĐỐI CẤM SỐ THỨ TỰ THẬP PHÂN HAY NHÁNH CON: KHÔNG ĐƯỢC dùng bất kỳ số thập phân hay nhánh con nào như 1.1, 1.2, 2.1, T1.1, T1.2, Task 1.1... trong cả lời nói lẫn dữ liệu JSON.\n` +
-                `3. KHI NGƯỜI DÙNG YÊU CẦU THÊM/CHÈN MỘT CÔNG VIỆC MỚI VÀO GIỮA KẾ HOẠCH (ví dụ: "thêm một task vào giữa task 1 và task 2", hoặc "chèn task kiểm duyệt sau task 1"):\n` +
-                `   - Vị trí chèn mới sẽ nhận số thứ tự ngay tại vị trí đó (ví dụ chèn vào giữa task 1 và task 2 cũ -> task mới trở thành "Task 2" với id "T2").\n` +
-                `   - TOÀN BỘ CÁC TASK PHÍA SAU PHẢI TỰ ĐỘNG TỊNH TIẾN SỐ THỨ TỰ TĂNG DẦN: Task 2 cũ trở thành "Task 3" (id "T3"), Task 3 cũ trở thành "Task 4" (id "T4"), và tiếp tục tịnh tiến cho tất cả các task sau đó.\n` +
-                `   - CẬP NHẬT LẠI MẢNG "depends_on" TƯƠNG ỨNG:\n` +
-                `     * Tự động tịnh tiến các mã ID phụ thuộc cũ: Bất kỳ task nào trước đó phụ thuộc vào Task 2 cũ (["T2"]) thì nay PHẢI chuyển thành phụ thuộc vào Task 3 mới (["T3"]).\n` +
-                `     * Task mới chèn vào ("T2") cần được phân tích phụ thuộc logic phù hợp (ví dụ: phụ thuộc vào ["T1"], và nếu task 3 cần task 2 hoàn thành trước thì task 3 có depends_on chứa ["T2"]).\n` +
-                `   - TRÌNH BÀY TRONG TIN NHẮN: Khi giải thích hoặc liệt kê danh sách sau khi chèn, luôn dùng số nguyên tăng dần liên tục:\n` +
-                `     * Task 1: [Tên task 1]\n` +
-                `     * Task 2 (mới): [Tên task mới được chèn]\n` +
-                `     * Task 3: [Tên task 2 cũ đã tịnh tiến số thứ tự]\n` +
-                `     * Task 4: [Tên task 3 cũ đã tịnh tiến số thứ tự]...\n\n` +
+                `Hệ thống website sẽ tự động đọc khối dữ liệu này và kích hoạt thuật toán đường găng CPM, phân công thành viên và hiển thị nút Lưu vào Supabase cho người dùng.\n\n`
+                ) : (
+                    `GIỚI HẠN QUYỀN: Tính năng lập kế hoạch/timeline sự kiện chỉ dành cho Trưởng nhóm. ` +
+                    `Nếu người dùng này yêu cầu lập timeline hoặc tạo kế hoạch sự kiện, hãy lịch sự báo rằng chỉ Trưởng nhóm mới dùng được và gợi ý họ liên hệ Trưởng nhóm. ` +
+                    `TUYỆT ĐỐI KHÔNG xuất khối timeline_data. Bạn hỗ trợ trả lời về công việc, deadline, tiến độ, người phụ trách trong dữ liệu được cung cấp.\n\n`
+                )) +
                 `Trả lời bằng tiếng Việt, thân thiện, chuyên nghiệp.\n\n` +
                 `${contextText}`;
 
-            // Chuẩn bị payload contents
-            const contents = [];
-
             // Lấy tối đa 6 tin nhắn gần nhất trong lịch sử hội thoại để duy trì ngữ cảnh
-            const recentHistory = chatHistory.slice(-6);
-            recentHistory.forEach(msg => {
+            const messages = [];
+            chatHistory.slice(-6).forEach(msg => {
                 if (!msg.content) return;
-                contents.push({
-                    role: msg.role === "assistant" ? "model" : "user",
-                    parts: [{ text: msg.content }]
+                messages.push({
+                    role: msg.role === "assistant" ? "assistant" : "user",
+                    content: msg.content
                 });
             });
+            messages.push({ role: "user", content: promptText });
 
-            // Tin nhắn hiện tại của người dùng (kèm tệp đính kèm dạng text nếu có)
-            const validAttachments = Array.isArray(attachments)
-                ? attachments.filter(att => att && att.status !== "error")
-                : [];
-            let userTextPayload = (promptText || "").trim();
-            const docNotes = validAttachments
-                .filter(att => att.kind !== "image" && att.extractedText)
-                .map(att => `[Tệp đính kèm: ${att.name}]\n${String(att.extractedText).slice(0, 20000)}`);
-            if (docNotes.length > 0) {
-                userTextPayload = [userTextPayload, ...docNotes].filter(Boolean).join("\n\n");
+            const { data: sessionData } = await window.supabaseClient.auth.getSession();
+            const token = sessionData?.session?.access_token;
+            if (!token) {
+                throw new Error("Phiên đăng nhập đã hết hạn, hãy đăng nhập lại.");
             }
-            contents.push({
-                role: "user",
-                parts: [{ text: userTextPayload || promptText }]
-            });
 
-            // Hạ temperature xuống 0.1 để triệt tiêu tính bịa đặt (hallucination) và đảm bảo tính chính xác factual
-            const payload = {
-                contents,
-                systemInstruction: {
-                    parts: [{ text: systemInstruction }]
+            const response = await fetch("/api/timeline-chat", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json; charset=utf-8",
+                    Authorization: `Bearer ${token}`
                 },
-                generationConfig: {
-                    temperature: 0.1,
-                    topP: 0.8,
-                    maxOutputTokens: 2048
-                }
-            };
-
-            // Thử lần lượt với các model trong danh sách ưu tiên khi gặp 429 hoặc 503
-            let lastError = null;
-            for (const model of MODELS) {
-                try {
-                    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
-                    const response = await fetch(url, {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify(payload)
-                    });
-
-                    if (!response.ok) {
-                        const errorData = await response.json().catch(() => ({}));
-                        const errMsg = errorData.error?.message || `HTTP ${response.status}`;
-
-                        if (response.status === 400 && errMsg.includes("API key not valid")) {
-                            throw new Error("Gemini API Key không hợp lệ. Vui lòng kiểm tra lại key của bạn.");
-                        }
-
-                        // Nếu model chạm quota (429), quá tải (503) hoặc deprecated (404), tự động fallback sang model tiếp theo
-                        if (response.status === 404 || response.status === 503 || response.status === 429 ||
-                            errMsg.toLowerCase().includes("not found") ||
-                            errMsg.toLowerCase().includes("high demand") ||
-                            errMsg.toLowerCase().includes("quota exceeded") ||
-                            errMsg.toLowerCase().includes("resource_exhausted")) {
-                            console.warn(`[Gemini] Model ${model} không sẵn sàng (${response.status} - ${errMsg.slice(0, 80)}...), tự động chuyển model tiếp theo...`);
-                            lastError = new Error(`Model ${model}: ${errMsg}`);
-                            continue;
-                        }
-
-                        throw new Error(`Lỗi Gemini API (${model}): ${errMsg}`);
-                    }
-
-                    const data = await response.json();
-                    const candidate = data.candidates?.[0];
-                    const replyText = candidate?.content?.parts?.map(p => p.text).join("") || "Không nhận được phản hồi từ AI.";
-
-                    this.currentModel = model;
-                    return {
-                        reply: sanitizeAiRoles(replyText),
-                        model,
-                        event
-                    };
-                } catch (err) {
-                    lastError = err;
-                    if (err.message.includes("API Key không hợp lệ")) {
-                        throw err;
-                    }
-                }
+                body: JSON.stringify({ system: systemInstruction, messages })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                throw new Error(data.error || `Lỗi AI (${response.status})`);
             }
 
-            throw lastError || new Error("Không thể kết nối đến Gemini Flash API. Tất cả model hiện đang bận.");
+            return {
+                reply: data.reply || "Không nhận được phản hồi từ AI.",
+                model: data.provider || "ai",
+                isLeader,
+                event
+            };
         }
 
-        // Quản lý lưu lịch sử chat đồng bộ theo tài khoản (ChatHistoryStore + fallback theo userId)
-        getSavedConversations(userIdOverride) {
-            const userId = userIdOverride || window.appUser?.id || null;
-            if (window.ChatHistoryStore) {
-                return window.ChatHistoryStore.getLocalConversations(userId);
-            }
-            if (!userId) return [];
+        // Quản lý lưu lịch sử chat vào localStorage
+        getSavedConversations() {
             try {
-                return JSON.parse(localStorage.getItem(`${CONVERSATIONS_KEY}_${userId}`) || "[]");
+                return JSON.parse(localStorage.getItem(CONVERSATIONS_KEY) || "[]");
             } catch {
                 return [];
             }
         }
 
-        async saveConversation(conversation, userIdOverride) {
-            if (window.ChatHistoryStore) {
-                return window.ChatHistoryStore.saveConversation(conversation, userIdOverride);
-            }
-            const userId = userIdOverride || window.appUser?.id || null;
-            if (!userId || !conversation?.id) return null;
+        saveConversation(conversation) {
             try {
-                const list = this.getSavedConversations(userId).filter(c => c.id !== conversation.id);
-                list.unshift(conversation);
-                localStorage.setItem(`${CONVERSATIONS_KEY}_${userId}`, JSON.stringify(list.slice(0, 20)));
-                return conversation;
+                const list = this.getSavedConversations();
+                const existingIndex = list.findIndex(c => c.id === conversation.id);
+                if (existingIndex >= 0) {
+                    list[existingIndex] = conversation;
+                } else {
+                    list.unshift(conversation);
+                }
+                localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(list.slice(0, 10)));
             } catch (err) {
                 console.warn("[Gemini] Không lưu được lịch sử chat:", err);
-                return null;
             }
         }
     }

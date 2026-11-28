@@ -29,7 +29,7 @@ function setAuthMode(mode) {
     document.querySelector(".system-note").hidden = isSignup;
 
     document.querySelector(".form-heading .welcom-lable").textContent =
-        isSignup ? "TẠO TÀI KHOẢN" : "WELCOME BACK";
+        isSignup ? "TẠO TÀI KHOẢN" : "CHÀO MỪNG TRỞ LẠI";
     document.querySelector(".form-heading h2").textContent =
         isSignup ? "Đăng ký tài khoản" : "Chào mừng trở lại!";
     document.querySelector(".form-heading p").textContent =
@@ -124,43 +124,6 @@ function clearErrors() {
 }
 
 
-function checkUrlAuthErrors() {
-    const hash = window.location.hash || "";
-    if (!hash) return;
-    const params = new URLSearchParams(hash.replace(/^#/, ""));
-    const errorCode = params.get("error_code");
-    const errorDescription = params.get("error_description");
-
-    if (errorCode === "otp_expired" || (errorDescription && errorDescription.toLowerCase().includes("expired"))) {
-        formFeedback.innerHTML = `⚠️ <strong>Liên kết xác nhận email đã hết hạn</strong> (do email đã gửi từ hơn 1 giờ trước).<br>Vui lòng <a href="#" id="resendOtpBtn" style="color:var(--primary,#4f46e5);font-weight:600;text-decoration:underline;">bấm vào đây để gửi lại email xác nhận mới</a>.`;
-        formFeedback.style.color = "#dc2626";
-
-        document.getElementById("resendOtpBtn")?.addEventListener("click", async (e) => {
-            e.preventDefault();
-            const email = emailInput.value.trim() || prompt("Nhập email bạn đã đăng ký để gửi lại liên kết:");
-            if (!email) return;
-            formFeedback.textContent = "Đang gửi lại email xác nhận...";
-            formFeedback.style.color = "#555";
-            try {
-                const { error } = await window.supabaseClient.auth.resend({
-                    type: "signup",
-                    email
-                });
-                if (error) throw error;
-                formFeedback.textContent = "✅ Đã gửi lại email xác nhận! Vui lòng kiểm tra hộp thư mới và nhấn link trong vòng 1 giờ.";
-                formFeedback.style.color = "#15803d";
-            } catch (err) {
-                console.error("Lỗi gửi lại OTP:", err);
-                formFeedback.textContent = "Lỗi gửi lại: " + (err.message || "Không thể gửi lại email lúc này.");
-                formFeedback.style.color = "#dc2626";
-            }
-        });
-    } else if (params.get("error")) {
-        formFeedback.textContent = `⚠️ Lỗi xác thực: ${decodeURIComponent(errorDescription || params.get("error"))}`;
-        formFeedback.style.color = "#dc2626";
-    }
-}
-
 window.addEventListener("DOMContentLoaded", function () {
 
     const savedEmail = localStorage.getItem("mediatask_email");
@@ -172,7 +135,6 @@ window.addEventListener("DOMContentLoaded", function () {
         rememberMe.checked = true;
     }
 
-    checkUrlAuthErrors();
 });
 
 
@@ -206,14 +168,41 @@ loginForm.addEventListener("submit", async function (event) {
   submitButton.disabled = true;
 
   try {
-    const { error } = await window.supabaseClient.auth.signInWithPassword({
+    const { data, error } = await window.supabaseClient.auth.signInWithPassword({
       email,
       password
     });
 
     if (error) throw error;
 
-    window.location.href = "dashboard.html";
+    const user = data.user;
+    const { data: membership, error: membershipError } = await window.supabaseClient
+      .from("team_members")
+      .select("account_role")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (membershipError) {
+      console.error("Không thể tải vai trò sau khi đăng nhập:", membershipError);
+      formFeedback.textContent = "Đăng nhập thành công nhưng không thể xác định vai trò tài khoản. Vui lòng thử lại.";
+      formFeedback.style.color = "#dc2626";
+      return;
+    }
+
+    const accountRole = String(membership?.account_role || user.app_metadata?.role || "")
+      .trim()
+      .toLowerCase();
+    try {
+      if (accountRole === "leader" || accountRole === "member") {
+        localStorage.setItem("mediatask_sidebar_role", accountRole);
+      } else {
+        localStorage.removeItem("mediatask_sidebar_role");
+      }
+    } catch (storageError) {
+      console.warn("Không thể lưu vai trò menu:", storageError);
+    }
+
+    window.location.href = accountRole === "member" ? "my-tasks.html" : "dashboard.html";
   } catch (error) {
     console.error("Đăng nhập thất bại:", error);
     formFeedback.textContent = getAuthErrorMessage(error, "login");
@@ -267,8 +256,7 @@ signupForm.addEventListener("submit", async event => {
             options: {
                 data: {
                     full_name: fullName,
-                    signup_source: "self_signup",
-                    role: "leader"
+                    signup_source: "self_signup"
                 }
             }
         });
@@ -277,14 +265,9 @@ signupForm.addEventListener("submit", async event => {
 
         signupFeedback.style.color = "#15803d";
         signupFeedback.textContent = data.session
-            ? "Tạo tài khoản thành công! Bạn là Trưởng nhóm của không gian làm việc mới. Đang chuyển hướng vào bảng điều khiển..."
-            : "Tạo tài khoản thành công! Bạn là Trưởng nhóm của không gian làm việc mới. Vui lòng kiểm tra email để xác nhận và đăng nhập.";
+            ? "Tạo tài khoản thành công. Tài khoản cần được trưởng nhóm liên kết với thành viên trước khi dùng workspace."
+            : "Đã tạo tài khoản. Hãy kiểm tra email để xác nhận, sau đó liên hệ trưởng nhóm để được liên kết với workspace.";
         signupForm.reset();
-        if (data.session) {
-            setTimeout(() => {
-                window.location.href = "dashboard.html";
-            }, 1000);
-        }
     } catch (error) {
         console.error("Đăng ký thất bại:", error);
         signupFeedback.style.color = "#dc2626";

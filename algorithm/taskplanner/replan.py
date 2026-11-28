@@ -8,11 +8,11 @@ from datetime import datetime
 from typing import Optional
 
 from .alerts import check_deadline_alert
-from .assignment import AssignResult, assign_task
+from .assignment import AssignResult, assign_task, check_backups
 from .conflicts import find_time_conflicts, resolve_with_backup
 from .deadlines import apply_deadlines, check_on_air_consistency, fill_missing_on_air
 from .dependency import check_dependency
-from .models import MAX_MEMBERS, MAX_TASKS, MIN_TASKS, VN_TZ, aware
+from .models import MAX_MEMBERS, MAX_TASKS, MIN_TASKS, VN_TZ, aware, round_hours
 from .timeline import Timeline, compute_timeline
 
 
@@ -40,6 +40,11 @@ def replan(tasks: list, members: list, plan_start: Optional[datetime] = None,
         raise ValueError(f"Tối đa {MAX_MEMBERS} thành viên")
 
     tasks = copy.deepcopy(tasks)
+    for t in tasks:                                          # giờ làm việc luôn là số nguyên
+        if t.type != "milestone":
+            t.duration = round_hours(t.duration)
+            if t.effort is not None:
+                t.effort = min(round_hours(t.effort), t.duration)
     dep = check_dependency(tasks)
     if not dep.ok:
         return Plan(ok=False, errors=dep.problems, tasks=tasks)
@@ -47,18 +52,20 @@ def replan(tasks: list, members: list, plan_start: Optional[datetime] = None,
     warnings = []
     base_time = now or plan_start
     if base_time is not None:
-        if event_start is not None:
-            fill_missing_on_air(tasks, event_start)
+        if event_start is not None or event_end is not None:
+            fill_missing_on_air(tasks, event_start, event_end)
         apply_deadlines(tasks, base_time, deadline_mode)
         warnings += check_on_air_consistency(tasks)
 
-    if event_end is not None:
-        for t in tasks:
-            if t.is_live and t.on_air is not None and aware(t.on_air) + timedelta(hours=t.duration) > aware(event_end):
-                warnings.append(f"{t.id}: kéo dài quá giờ kết thúc sự kiện ({aware(event_end):%H:%M %d/%m})")
+    if event_end is not None:                  # ngày kết thúc sự kiện chính là on-air của task cuối cùng
+        last = max((t.on_air for t in tasks if t.on_air is not None), default=None)
+        if last is not None and aware(last).astimezone(VN_TZ).date() != aware(event_end).astimezone(VN_TZ).date():
+            warnings.append(f"Task cuối cùng có on-air {aware(last):%H:%M %d/%m}, khác ngày kết thúc sự kiện "
+                            f"({aware(event_end):%d/%m}): ngày kết thúc sự kiện phải là on-air của task cuối")
     assignment = assign_task(tasks, members, start=plan_start or now)
     timeline = compute_timeline(tasks, plan_start)
     warnings += resolve_with_backup(tasks, timeline)
+    warnings += check_backups(tasks, members, plan_start or now)
     assignment.assignments = {t.id: (t.assignee, t.backup) for t in tasks if t.id in assignment.assignments}
     assignment.teams = {t.id: (list(zip(t.assigned, t.backups)) if t.assigned else [(t.assignee, t.backup)])
                         for t in tasks if t.id in assignment.teams}
