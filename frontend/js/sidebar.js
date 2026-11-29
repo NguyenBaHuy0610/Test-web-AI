@@ -541,6 +541,11 @@ window.renderChatHistory = function (conversations) {
     const list = document.getElementById("chatHistoryList");
     const clearButton = document.getElementById("chatHistoryClear");
     if (!section || !list) return;
+    // Tài khoản thành viên không có phần lịch sử trò chuyện ở sidebar.
+    if (window.appUser?.role === "Thành viên") {
+        section.hidden = true;
+        return;
+    }
 
     const savedConversations = Array.isArray(conversations) ? conversations : [];
     list.innerHTML = "";
@@ -887,6 +892,11 @@ window.AceWidgetStore = {
 
 window.loadChatHistory = async function (user) {
     if (!user?.id) {
+        window.renderChatHistory([]);
+        return [];
+    }
+    // Tài khoản thành viên không có phần lịch sử trò chuyện ở sidebar.
+    if (user.role === "Thành viên") {
         window.renderChatHistory([]);
         return [];
     }
@@ -1520,6 +1530,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
         if (cachedRole === "member") {
             dashboardItem?.remove();
+            container.querySelector("#chatHistorySection")?.remove();
         } else if (cachedRole === "leader") {
             dashboardItem?.removeAttribute("hidden");
         }
@@ -1539,6 +1550,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (user) {
             if (user.role === "Thành viên") {
                 dashboardItem?.remove();
+                container.querySelector("#chatHistorySection")?.remove();
             } else {
                 dashboardItem?.removeAttribute("hidden");
             }
