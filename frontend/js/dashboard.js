@@ -35,6 +35,7 @@ const DOM = {
     cancelCreateEvent: document.getElementById("cancelCreateEvent"),
     attachButton: document.getElementById("attachButton"),
     fileInput: document.getElementById("fileInput"),
+    chatAttachments: document.getElementById("chatAttachments"),
     activeEventSelect: document.getElementById("activeEventSelect"),
     activeEventCard: document.getElementById("activeEventCard"),
     activeEventName: document.getElementById("activeEventName"),
@@ -51,6 +52,11 @@ const INITIAL_DASHBOARD_CHAT_HTML = DOM.chatMessages?.innerHTML || "";
 const EVENT_ATTACHMENT_BUCKET = "event-attachments";
 const MAX_EVENT_ATTACHMENT_SIZE = 20 * 1024 * 1024;
 const EVENT_ATTACHMENT_EXTENSIONS = new Set(["pdf", "doc", "docx", "txt", "md"]);
+
+// Đính kèm tệp trong khung chat Dashboard: tối đa 5 tệp/tin nhắn, tổng nội
+// dung văn bản trích xuất gửi kèm cho AI tối đa 8000 ký tự.
+const MAX_CHAT_ATTACHMENTS = 5;
+const MAX_CHAT_ATTACHMENT_TEXT = 8000;
 
 function parseEventDate(value) {
     const input = String(value || "").trim();
@@ -165,6 +171,7 @@ const state = {
     conversationId: null,
     messages: [],
     isSending: false,
+    pendingAttachments: [],
     activeEvent: null,
     pendingTimelinePlan: null
 };
@@ -453,7 +460,18 @@ function renderMessage(message) {
     } else {
         const bubble = document.createElement("div");
         bubble.className = "message-bubble";
-        bubble.innerHTML = formatMessage(message.content);
+        if (message.attachments?.length) {
+            const list = document.createElement("div");
+            list.className = "message-attachments";
+            message.attachments.forEach(att => list.appendChild(renderAttachmentChip(att)));
+            bubble.appendChild(list);
+        }
+        const visibleText = stripAttachmentBlocks(message.content);
+        if (visibleText) {
+            const textEl = document.createElement("div");
+            textEl.innerHTML = formatMessage(visibleText);
+            bubble.appendChild(textEl);
+        }
 
         const avatar = document.createElement("div");
         avatar.className = "message-avatar user-avatar-small";
@@ -482,16 +500,114 @@ function renderAllMessages() {
 
 
 /* =========================================
+   7b. ĐÍNH KÈM TỆP TRONG KHUNG CHAT
+   - Tài liệu (.pdf/.docx/.xlsx/.txt...): FileParser trích xuất văn bản,
+     nội dung được gộp vào tin nhắn gửi cho AI và lưu trong lịch sử.
+   - Hình ảnh (.jpg/.png/.webp): gửi kèm cho Gemini dưới dạng ảnh
+     (Groq chỉ đọc văn bản nên khi có ảnh sẽ dùng Gemini).
+   - Bong bóng chat chỉ hiện chip tên tệp, không hiện khối văn bản trích xuất.
+========================================= */
+
+function attachmentTextBlock(att) {
+    if (att.kind === "document" && att.extractedText) {
+        return `\n\n=== TÀI LIỆU ĐÍNH KÈM: ${att.name} ===\n${att.extractedText}\n=== HẾT TÀI LIỆU: ${att.name} ===`;
+    }
+    if (att.kind === "image") {
+        return `\n[Hình ảnh đính kèm: ${att.name}]`;
+    }
+    return "";
+}
+
+function stripAttachmentBlocks(content) {
+    return String(content || "")
+        .replace(/\n*=== TÀI LIỆU ĐÍNH KÈM:[\s\S]*?=== HẾT TÀI LIỆU:[^\n]*===/g, "")
+        .replace(/\n\[Hình ảnh đính kèm: [^\]]+\]/g, "")
+        .trim();
+}
+
+function attachmentMeta(att) {
+    return {
+        name: att.name,
+        kind: att.kind,
+        size: att.size || 0,
+        thumbnailUrl: att.thumbnailUrl || null
+    };
+}
+
+function setChatStatus(text, stateName) {
+    if (!DOM.chatSyncStatus) return;
+    DOM.chatSyncStatus.textContent = text || "";
+    DOM.chatSyncStatus.dataset.state = stateName || "";
+    DOM.chatSyncStatus.hidden = !text;
+}
+
+function renderAttachmentChip(att) {
+    const chip = document.createElement("div");
+    chip.className = "attachment-chip";
+    if (att.kind === "image" && att.thumbnailUrl) {
+        const img = document.createElement("img");
+        img.src = att.thumbnailUrl;
+        img.alt = att.name;
+        chip.appendChild(img);
+    } else {
+        const icon = document.createElement("i");
+        icon.setAttribute("data-lucide", att.kind === "image" ? "image" : "file-text");
+        chip.appendChild(icon);
+    }
+    const name = document.createElement("span");
+    name.className = "attachment-chip-name";
+    name.textContent = att.name;
+    chip.appendChild(name);
+    if (att.size) {
+        const size = document.createElement("span");
+        size.className = "attachment-chip-size";
+        size.textContent = window.FileParser?.formatBytes
+            ? window.FileParser.formatBytes(att.size)
+            : "";
+        chip.appendChild(size);
+    }
+    return chip;
+}
+
+function renderPendingAttachments() {
+    const tray = DOM.chatAttachments;
+    if (!tray) return;
+    tray.innerHTML = "";
+    if (!state.pendingAttachments.length) {
+        tray.hidden = true;
+        return;
+    }
+    tray.hidden = false;
+    state.pendingAttachments.forEach((att, index) => {
+        const chip = renderAttachmentChip(att);
+        const removeBtn = document.createElement("button");
+        removeBtn.type = "button";
+        removeBtn.className = "attachment-chip-remove";
+        removeBtn.setAttribute("aria-label", `Gỡ tệp ${att.name}`);
+        removeBtn.textContent = "×";
+        removeBtn.addEventListener("click", () => {
+            state.pendingAttachments.splice(index, 1);
+            renderPendingAttachments();
+        });
+        chip.appendChild(removeBtn);
+        tray.appendChild(chip);
+    });
+    initializeIcons();
+}
+
+
+/* =========================================
    8. SEND MESSAGE (Gemini 3.8 Flash & Timeline Planning)
 ========================================= */
 
 async function sendMessage(message) {
-    const content = message.trim();
-    if (!content || state.isSending) return;
+    const typedText = message.trim();
+    if ((!typedText && !state.pendingAttachments.length) || state.isSending) return;
 
     // Kiểm tra nếu người dùng chat "Đồng ý lưu" / "Lưu vào Supabase" khi đang có kế hoạch chờ lưu
-    const lower = content.toLowerCase();
-    if (state.pendingTimelinePlan && (lower.includes("đồng ý lưu") || lower.includes("lưu vào supabase") || lower.includes("xác nhận lưu"))) {
+    // (kiểm tra trước khi lấy tệp đính kèm để không làm mất tệp khi chỉ xác nhận lưu).
+    const lowerSave = typedText.toLowerCase();
+    if (state.pendingTimelinePlan && (lowerSave.includes("đồng ý lưu") || lowerSave.includes("lưu vào supabase") || lowerSave.includes("xác nhận lưu"))) {
         const saveBtn = document.querySelector(".btn-confirm-save:not([disabled])");
         if (saveBtn) {
             saveBtn.click();
@@ -499,13 +615,36 @@ async function sendMessage(message) {
         }
     }
 
+    // Lấy tệp đang chờ gửi: tài liệu trích xuất văn bản, hình ảnh gửi kèm cho AI.
+    const attachments = state.pendingAttachments.splice(0);
+    renderPendingAttachments();
+    let attachmentText = "";
+    const images = [];
+    for (const att of attachments) {
+        if (att.kind === "image" && att.imageDataUrl) {
+            const comma = att.imageDataUrl.indexOf(",");
+            images.push({
+                mimeType: att.mimeType || "image/jpeg",
+                data: comma >= 0 ? att.imageDataUrl.slice(comma + 1) : att.imageDataUrl
+            });
+        }
+        attachmentText += attachmentTextBlock(att);
+    }
+    if (attachmentText.length > MAX_CHAT_ATTACHMENT_TEXT) {
+        attachmentText = attachmentText.slice(0, MAX_CHAT_ATTACHMENT_TEXT) +
+            "\n[... Nội dung tệp đính kèm đã được cắt ngắn để vừa giới hạn AI ...]";
+    }
+    const content = (typedText + attachmentText).trim() || typedText;
+
+
     state.isSending = true;
     DOM.sendButton.disabled = true;
 
     // Hiển thị tin nhắn người dùng
     const userMessage = {
         role: "user",
-        content: content
+        content: content,
+        ...(attachments.length ? { attachments: attachments.map(attachmentMeta) } : {})
     };
 
     state.messages.push(userMessage);
@@ -525,7 +664,10 @@ async function sendMessage(message) {
 
         // Gọi Gemini Flash với sự kiện đang được chọn
         const targetEventId = state.activeEvent?.event_id || null;
-        const result = await window.GeminiService.sendMessage(content, state.messages, targetEventId);
+        const result = await window.GeminiService.sendMessage(
+            content, state.messages, targetEventId,
+            images.length ? { images } : {}
+        );
 
         // Xóa hiệu ứng đang nhập
         document.getElementById("typingIndicator")?.remove();
@@ -569,7 +711,9 @@ async function sendMessage(message) {
         renderMessage(aiMessage);
 
         // Lưu cuộc trò chuyện vào bộ nhớ và đồng bộ theo tài khoản.
-        const firstUserMsg = state.messages.find(m => m.role === "user")?.content || "Cuộc trò chuyện";
+        const firstUserMsg = stripAttachmentBlocks(
+            state.messages.find(m => m.role === "user")?.content || "Cuộc trò chuyện"
+        ) || "Cuộc trò chuyện";
         const title = firstUserMsg.length > 28 ? firstUserMsg.slice(0, 28) + "…" : firstUserMsg;
         const conversation = {
             id: state.conversationId,
@@ -578,7 +722,8 @@ async function sendMessage(message) {
             activeEventId: state.activeEvent?.event_id || null,
             messages: state.messages.map(m => ({
                 role: m.role,
-                content: m.content
+                content: m.content,
+                ...(m.attachments?.length ? { attachments: m.attachments } : {})
             }))
         };
         window.GeminiService.saveConversation(conversation);
@@ -999,16 +1144,36 @@ function initializeCreateEventModal() {
 ========================================= */
 
 function initializeFileUpload() {
+    if (!DOM.attachButton || !DOM.fileInput) return;
+
     DOM.attachButton.addEventListener("click", () => {
         DOM.fileInput.click();
     });
 
     DOM.fileInput.addEventListener("change", async () => {
-        const file = DOM.fileInput.files[0];
-        if (!file) return;
-
-        alert(`Đã chọn tệp: ${file.name}. Tính năng gửi kèm tệp cho Gemini Flash sẽ được tích hợp trong bản cập nhật tới.`);
+        const files = [...(DOM.fileInput.files || [])];
         DOM.fileInput.value = "";
+        if (!files.length) return;
+
+        if (!window.FileParser || typeof window.FileParser.parseFile !== "function") {
+            setChatStatus("Không đọc được tệp đính kèm, vui lòng thử lại.", "error");
+            return;
+        }
+
+        const maxFiles = window.FileParser.MAX_FILES_PER_MESSAGE || MAX_CHAT_ATTACHMENTS;
+        for (const file of files) {
+            if (state.pendingAttachments.length >= maxFiles) {
+                setChatStatus(`Chỉ gửi tối đa ${maxFiles} tệp trong một tin nhắn.`, "error");
+                break;
+            }
+            try {
+                const parsed = await window.FileParser.parseFile(file);
+                state.pendingAttachments.push(parsed);
+            } catch (error) {
+                setChatStatus(error.message || `Không đọc được tệp ${file.name}.`, "error");
+            }
+        }
+        renderPendingAttachments();
     });
 }
 

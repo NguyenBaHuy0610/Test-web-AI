@@ -334,7 +334,7 @@
         /**
          * Gửi tin nhắn đến Gemini Flash với chế độ cách ly 1 sự kiện và chống bịa đặt tuyệt đối
          */
-        async sendMessage(promptText, chatHistory = [], forcedEventId = null) {
+        async sendMessage(promptText, chatHistory = [], forcedEventId = null, options = {}) {
 
             const targetEventId = forcedEventId || this.getActiveEventId();
             const eventContextData = await this.getSingleEventContext(targetEventId);
@@ -419,7 +419,11 @@
                     "Content-Type": "application/json; charset=utf-8",
                     Authorization: `Bearer ${token}`
                 },
-                body: JSON.stringify({ system: systemInstruction, messages })
+                body: JSON.stringify({
+                    system: systemInstruction,
+                    messages,
+                    ...(options.images?.length ? { images: options.images } : {})
+                })
             });
             const data = await response.json().catch(() => ({}));
             if (!response.ok) {

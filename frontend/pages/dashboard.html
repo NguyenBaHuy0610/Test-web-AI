@@ -169,6 +169,7 @@
                                 </button>
                             </div>
 
+                            <div class="chat-attachments" id="chatAttachments" hidden></div>
                             <form class="chat-composer" id="chatForm">
                                 <button
                                     class="attach-button"
@@ -186,7 +187,7 @@
                                     autocomplete="off"
                                     aria-label="Nhập tin nhắn"
                                 ></textarea>
-                                <input type="file" id="fileInput" hidden>
+                                <input type="file" id="fileInput" hidden multiple accept=".docx,.pdf,.xlsx,.xls,.csv,.txt,.md,.json,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
                                 <button
                                     class="send-button"
                                     id="sendButton"
