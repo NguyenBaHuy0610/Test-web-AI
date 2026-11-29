@@ -64,6 +64,13 @@ def replan(tasks: list, members: list, plan_start: Optional[datetime] = None,
         if last is not None and aware(last).astimezone(VN_TZ).date() != aware(event_end).astimezone(VN_TZ).date():
             warnings.append(f"Task cuối cùng có on-air {aware(last):%H:%M %d/%m}, khác ngày kết thúc sự kiện "
                             f"({aware(event_end):%d/%m}): ngày kết thúc sự kiện phải là on-air của task cuối")
+        if event_start is not None:            # việc live bắt đầu lúc sự kiện bắt đầu
+            for t in tasks:
+                if t.is_live:
+                    live_end = aware(event_start) + timedelta(hours=float(t.duration or 0))
+                    if live_end > aware(event_end):
+                        warnings.append(f"Việc live {t.id} kéo dài quá giờ kết thúc sự kiện "
+                                        f"({aware(live_end):%H:%M %d/%m} > {aware(event_end):%H:%M %d/%m})")
     assignment = assign_task(tasks, members, start=plan_start or now)
     timeline = compute_timeline(tasks, plan_start)
     warnings += resolve_with_backup(tasks, timeline, members, plan_start or now)

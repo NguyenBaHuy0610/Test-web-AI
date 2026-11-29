@@ -684,7 +684,7 @@ function initializeChatHistoryToggle(container) {
         try {
             const userId = window.appUser?.id;
             if (!userId) throw new Error("Không xác định được tài khoản đang đăng nhập.");
-            const deletedIds = await window.AIConversationStore.removeAll(userId, "dashboard");
+            const deletedIds = await window.AIConversationStore.removeAll(userId);
             const remaining = (window.GeminiService?.getSavedConversations() || [])
                 .filter(conversation => conversation.id.startsWith("ace_"));
             window.GeminiService?.setSavedConversations(remaining);
@@ -758,7 +758,9 @@ window.AIConversationStore = {
         if (error) throw error;
     },
 
-    async removeAll(userId, scope) {
+    // Dashboard-only: ai_conversations không còn chứa cuộc ACE (ace_*)
+    // nữa, ACE đã chuyển sang user_widget_state.conversations.
+    async removeAll(userId) {
         const client = window.supabaseClient;
         if (!client?.from || !userId) {
             throw new Error("Không thể xác định tài khoản để xóa lịch sử.");
@@ -777,11 +779,7 @@ window.AIConversationStore = {
             if (!data || data.length < 500) break;
         }
 
-        const ids = allIds.filter(id => {
-            if (scope === "ace") return id.startsWith("ace_");
-            if (scope === "dashboard") return !id.startsWith("ace_");
-            return true;
-        });
+        const ids = allIds;
         for (let offset = 0; offset < ids.length; offset += 100) {
             const { error } = await client
                 .from("ai_conversations")
@@ -794,6 +792,99 @@ window.AIConversationStore = {
     }
 };
 
+
+// ACE chatbot: lưu riêng ở public.user_widget_state, 1 dòng / 1 user,
+// cột conversations JSONB chứa tối đa 20 cuộc, mới nhất trước.
+// Mỗi cuộc: { id ("ace_..."), title, messages, activeEventId, updatedAt }.
+// Cột messages được đồng bộ = messages của cuộc mới nhất (tương thích ngược).
+// Dashboard vẫn dùng AIConversationStore / ai_conversations.
+window.AceWidgetStore = {
+    _normalize(conversation) {
+        if (!conversation?.id || typeof conversation.title !== "string" ||
+            !Array.isArray(conversation.messages)) return null;
+        return {
+            id: String(conversation.id),
+            title: conversation.title,
+            messages: conversation.messages.filter(message =>
+                (message?.role === "user" || message?.role === "assistant") &&
+                typeof message.content === "string"
+            ),
+            activeEventId: conversation.activeEventId || conversation.active_event_id || null,
+            updatedAt: conversation.updatedAt || conversation.updated_at || new Date().toISOString()
+        };
+    },
+
+    async _loadRaw(userId) {
+        const client = window.supabaseClient;
+        if (!client?.from || !userId) {
+            throw new Error("Không thể xác định tài khoản để tải lịch sử trò chuyện ACE.");
+        }
+        const { data, error } = await client
+            .from("user_widget_state")
+            .select("conversations")
+            .eq("user_id", userId)
+            .maybeSingle();
+        if (error) throw error;
+        return Array.isArray(data?.conversations) ? data.conversations : [];
+    },
+
+    async _saveAll(userId, conversations) {
+        const client = window.supabaseClient;
+        if (!client?.from || !userId) {
+            throw new Error("Không thể xác định tài khoản để lưu lịch sử trò chuyện ACE.");
+        }
+        const now = new Date().toISOString();
+        const { error } = await client
+            .from("user_widget_state")
+            .upsert({
+                user_id: userId,
+                is_first_chat: false,
+                last_visit: now,
+                messages: conversations[0]?.messages || [],
+                conversations,
+                updated_at: now
+            }, { onConflict: "user_id" });
+        if (error) throw error;
+    },
+
+    async list(userId) {
+        const raw = await this._loadRaw(userId);
+        return raw
+            .map(conversation => this._normalize(conversation))
+            .filter(Boolean)
+            .filter(conversation => conversation.messages.length)
+            .sort((a, b) => Date.parse(b.updatedAt || "") - Date.parse(a.updatedAt || ""))
+            .slice(0, 20);
+    },
+
+    async save(userId, conversation) {
+        const normalized = this._normalize(conversation);
+        if (!normalized) throw new Error("Cuộc trò chuyện ACE không đúng định dạng.");
+        const all = await this.list(userId);
+        const merged = [
+            normalized,
+            ...all.filter(item => item.id !== normalized.id)
+        ].slice(0, 20);
+        await this._saveAll(userId, merged);
+    },
+
+    async remove(userId, conversationId) {
+        if (!userId || !conversationId) {
+            throw new Error("Không thể xác định cuộc trò chuyện ACE cần xóa.");
+        }
+        const all = await this.list(userId);
+        await this._saveAll(userId, all.filter(item => item.id !== conversationId));
+    },
+
+    async removeAll(userId) {
+        if (!userId) {
+            throw new Error("Không thể xác định tài khoản để xóa lịch sử ACE.");
+        }
+        await this._saveAll(userId, []);
+        return [];
+    }
+};
+
 window.loadChatHistory = async function (user) {
     if (!user?.id) {
         window.renderChatHistory([]);
@@ -801,8 +892,8 @@ window.loadChatHistory = async function (user) {
     }
 
     try {
-        const conversations = (await window.AIConversationStore.list(user.id))
-            .filter(conversation => !conversation.id.startsWith("ace_"));
+        // ai_conversations giờ chỉ còn chat Dashboard, không còn cuộc ACE.
+        const conversations = await window.AIConversationStore.list(user.id);
         window.GeminiService?.setSavedConversations(conversations);
         window.renderChatHistory(conversations);
         const syncStatus = document.getElementById("chatSyncStatus");
@@ -828,7 +919,9 @@ async function initializeAceChatbot(container, user) {
     const widget = container.querySelector("#aceChatbotWidget");
     const launcher = container.querySelector("#aceChatbotLauncher");
     const panel = container.querySelector("#aceChatbotPanel");
-    const historyToggle = container.querySelector("#aceChatbotHistoryToggle");
+    const backButton = container.querySelector("#aceChatbotBack");
+    const newChatButton = container.querySelector("#aceChatbotNewChat");
+    const historyNewButton = container.querySelector("#aceChatbotHistoryNew");
     const historyView = container.querySelector("#aceChatbotHistory");
     const historyEmpty = container.querySelector("#aceChatbotHistoryEmpty");
     const historyList = container.querySelector("#aceChatbotHistoryList");
@@ -840,7 +933,7 @@ async function initializeAceChatbot(container, user) {
     const input = container.querySelector("#aceChatbotInput");
     const sendButton = container.querySelector("#aceChatbotSendButton");
     const status = container.querySelector("#aceChatbotStatus");
-    if (!widget || !launcher || !panel || !historyToggle || !historyView ||
+    if (!widget || !launcher || !panel || !backButton || !newChatButton || !historyView ||
         !historyEmpty || !historyList ||
         !minimizeButton || !resetButton ||
         !messages || !form || !input || !sendButton || !status || !user?.id) return;
@@ -859,6 +952,18 @@ async function initializeAceChatbot(container, user) {
         status.textContent = message;
         status.hidden = !message;
     };
+    const formatHistoryTime = date => {
+        if (Number.isNaN(date.getTime())) return "";
+        const now = new Date();
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const startOfDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+        const dayDiff = Math.round((startOfToday - startOfDate) / 86400000);
+        const time = date.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+        if (dayDiff === 0) return time;
+        if (dayDiff === 1) return `Hôm qua ${time}`;
+        if (dayDiff < 7) return `${["CN", "T2", "T3", "T4", "T5", "T6", "T7"][date.getDay()]} ${time}`;
+        return date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
+    };
     const renderHistory = () => {
         historyList.replaceChildren();
         historyEmpty.hidden = conversations.length > 0;
@@ -871,14 +976,30 @@ async function initializeAceChatbot(container, user) {
             openButton.type = "button";
             openButton.className = "ace-chatbot-history-item";
 
+            const avatar = document.createElement("img");
+            avatar.className = "ace-chatbot-history-avatar";
+            avatar.src = "../assets/chatbot_logo-no-background.png";
+            avatar.alt = "";
+            avatar.setAttribute("aria-hidden", "true");
+
+            const copy = document.createElement("span");
+            copy.className = "ace-chatbot-history-copy";
+            const top = document.createElement("span");
+            top.className = "ace-chatbot-history-top";
             const title = document.createElement("strong");
             title.textContent = conversation.title;
             const date = document.createElement("small");
-            const updatedAt = new Date(conversation.updatedAt);
-            date.textContent = Number.isNaN(updatedAt.getTime())
-                ? ""
-                : updatedAt.toLocaleString();
-            openButton.append(title, date);
+            date.className = "ace-chatbot-history-time";
+            date.textContent = formatHistoryTime(new Date(conversation.updatedAt));
+            top.append(title, date);
+            const lastMessage = (conversation.messages || []).filter(m => typeof m.content === "string").at(-1);
+            const preview = document.createElement("small");
+            preview.className = "ace-chatbot-history-preview";
+            preview.textContent = lastMessage
+                ? `${lastMessage.role === "user" ? "Bạn: " : "ACE: "}${lastMessage.content.replace(/\s+/g, " ")}`
+                : "";
+            copy.append(top, preview);
+            openButton.append(avatar, copy);
             openButton.addEventListener("click", () => {
                 if (isSending) return;
                 currentConversationId = conversation.id;
@@ -891,7 +1012,7 @@ async function initializeAceChatbot(container, user) {
                 messages.replaceChildren();
                 currentMessages.forEach(message => appendMessage(message.role, message.content));
                 messages.querySelector(".ace-chatbot-suggestions")?.setAttribute("hidden", "");
-                setHistoryView(false);
+                setView("thread");
                 setStatus("");
             });
 
@@ -908,7 +1029,7 @@ async function initializeAceChatbot(container, user) {
                 if (!window.confirm(`Bạn có chắc chắn muốn xóa cuộc trò chuyện "${conversation.title}" không?`)) return;
 
                 try {
-                    await window.AIConversationStore.remove(user.id, conversation.id);
+                    await window.AceWidgetStore.remove(user.id, conversation.id);
                     conversations = conversations.filter(item => item.id !== conversation.id);
                     localStorage.setItem(storageKey, JSON.stringify(conversations));
                     if (currentConversationId === conversation.id) {
@@ -952,7 +1073,7 @@ async function initializeAceChatbot(container, user) {
         renderHistory();
 
         try {
-            await window.AIConversationStore.save(user.id, conversation);
+            await window.AceWidgetStore.save(user.id, conversation);
             historyStorageError = "";
             return true;
         } catch (error) {
@@ -965,7 +1086,6 @@ async function initializeAceChatbot(container, user) {
     const syncComposer = () => {
         input.disabled = isSending;
         sendButton.disabled = isSending;
-        historyToggle.disabled = isSending;
         resetButton.disabled = false;
         resetButton.setAttribute("aria-label", isSending ? "Dừng phản hồi" : "Bắt đầu lại");
         resetButton.title = isSending ? "Dừng phản hồi" : "Bắt đầu lại";
@@ -974,22 +1094,38 @@ async function initializeAceChatbot(container, user) {
         resetButton.replaceChildren(icon);
         window.lucide?.createIcons();
     };
-    const setHistoryView = isOpen => {
-        historyView.hidden = !isOpen;
-        messages.hidden = isOpen;
-        form.hidden = isOpen;
-        historyToggle.setAttribute("aria-expanded", String(isOpen));
-        historyToggle.setAttribute("aria-label", isOpen ? "Quay lại khung chat" : "Lịch sử trò chuyện");
-        historyToggle.title = isOpen ? "Quay lại khung chat" : "Lịch sử trò chuyện";
-        const icon = document.createElement("i");
-        icon.setAttribute("data-lucide", isOpen ? "arrow-left" : "history");
-        historyToggle.replaceChildren(icon);
-        window.lucide?.createIcons();
+    // Kiểu Messenger: 2 màn hình — "list" (danh sách đoạn chat) và "thread" (đoạn chat đang mở).
+    const setView = view => {
+        const isList = view === "list";
+        historyView.hidden = !isList;
+        messages.hidden = isList;
+        form.hidden = isList;
+        backButton.hidden = isList;
+        newChatButton.hidden = !isList;
+        resetButton.hidden = isList;
+        if (!isList) messages.scrollTo({ top: messages.scrollHeight });
+    };
+    const startNewChat = () => {
+        conversationHistory.length = 0;
+        currentMessages.length = 0;
+        currentConversationId = null;
+        messages.innerHTML = initialMessages;
+        input.value = "";
+        input.style.height = "";
+        setView("thread");
+        setStatus("");
+        syncComposer();
+        input.focus();
     };
     const setOpen = isOpen => {
         panel.hidden = !isOpen;
         panel.setAttribute("aria-hidden", String(!isOpen));
         launcher.setAttribute("aria-expanded", String(isOpen));
+        launcher.hidden = isOpen; // mở khung chat thì nút ACE biến mất, thu nhỏ thì hiện lại
+        if (isOpen) {
+            renderHistory();
+            setView("list");
+        }
     };
     const appendMessage = (role, content) => {
         const message = document.createElement("div");
@@ -1001,17 +1137,25 @@ async function initializeAceChatbot(container, user) {
 
     launcher.addEventListener("click", () => setOpen(panel.hidden));
     minimizeButton.addEventListener("click", () => setOpen(false));
-    historyToggle.addEventListener("click", () => {
+    backButton.addEventListener("click", () => {
         if (isSending) return;
         renderHistory();
-        setHistoryView(historyView.hidden);
+        setView("list");
+    });
+    newChatButton.addEventListener("click", () => {
+        if (isSending) return;
+        startNewChat();
+    });
+    historyNewButton?.addEventListener("click", () => {
+        if (isSending) return;
+        startNewChat();
     });
     clearHistoryButton?.addEventListener("click", async () => {
         if (isSending) return;
         if (!window.confirm("Bạn có chắc chắn muốn xóa toàn bộ lịch sử trò chuyện với ACE không?")) return;
 
         try {
-            await window.AIConversationStore.removeAll(user.id, "ace");
+            await window.AceWidgetStore.removeAll(user.id);
             conversations = [];
             currentConversationId = null;
             currentMessages.length = 0;
@@ -1019,6 +1163,7 @@ async function initializeAceChatbot(container, user) {
             localStorage.setItem(storageKey, JSON.stringify(conversations));
             messages.innerHTML = initialMessages;
             renderHistory();
+            setView("list");
             setStatus("");
         } catch (error) {
             console.error("Không thể xóa lịch sử trò chuyện ACE:", error);
@@ -1031,15 +1176,7 @@ async function initializeAceChatbot(container, user) {
             setStatus("Đang dừng phản hồi...");
             return;
         }
-        conversationHistory.length = 0;
-        currentMessages.length = 0;
-        currentConversationId = null;
-        messages.innerHTML = initialMessages;
-        input.value = "";
-        input.style.height = "";
-        setHistoryView(false);
-        setStatus("");
-        syncComposer();
+        startNewChat();
     });
     widget.addEventListener("click", event => {
         if (!(event.target instanceof Element)) return;
@@ -1153,8 +1290,7 @@ async function initializeAceChatbot(container, user) {
         historyStorageError = "Không thể tải lịch sử trò chuyện trên thiết bị này.";
     }
     try {
-        const cloudConversations = (await window.AIConversationStore.list(user.id))
-            .filter(conversation => conversation.id.startsWith("ace_"));
+        const cloudConversations = await window.AceWidgetStore.list(user.id);
         const merged = new Map(cloudConversations.map(conversation => [conversation.id, conversation]));
         for (const localConversation of localConversations) {
             const cloudConversation = merged.get(localConversation.id);
@@ -1162,7 +1298,7 @@ async function initializeAceChatbot(container, user) {
             const cloudUpdatedAt = Date.parse(cloudConversation?.updatedAt || "");
             if (!cloudConversation || localUpdatedAt > cloudUpdatedAt) {
                 merged.set(localConversation.id, localConversation);
-                await window.AIConversationStore.save(user.id, localConversation);
+                await window.AceWidgetStore.save(user.id, localConversation);
             }
         }
         conversations = [...merged.values()]
@@ -1175,6 +1311,7 @@ async function initializeAceChatbot(container, user) {
         conversations = localConversations.slice(0, 20);
     }
     renderHistory();
+    setView("list");
     syncComposer();
     setStatus(historyStorageError || "");
     window.addEventListener("pageshow", () => {

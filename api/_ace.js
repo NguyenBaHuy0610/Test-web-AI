@@ -242,8 +242,10 @@ async function callGemini(messages, system, env, { preferred, temperature = 0.4,
 }
 
 // Groq: thử lần lượt các model, tự chuyển model khi hết quota/quá tải.
-async function callGroq(messages, system, env, { temperature = 0.1, maxTokens = 3000 } = {}) {
-  const key = env.GROQ_API_KEY;
+// key riêng theo từng luồng: GROQ_API_KEY cho Dashboard timeline, GROQ_ACE_API_KEY
+// cho ACE (dự phòng). Không có GROQ_ACE_API_KEY thì ACE dùng chung GROQ_API_KEY.
+async function callGroq(messages, system, env, { temperature = 0.1, maxTokens = 3000, key: keyOverride } = {}) {
+  const key = keyOverride || env.GROQ_API_KEY;
   if (!key) throw new Error("Chưa cấu hình GROQ_API_KEY");
   const list = [...new Set([env.GROQ_MODEL, ...GROQ_MODELS].filter(Boolean))];
   let lastError = null;
@@ -304,7 +306,7 @@ async function handleAceChat({ authHeader, body, env }) {
     } catch (geminiError) {
       console.error("[ACE] Gemini lỗi:", geminiError.message);
       try {
-        reply = await callGroq(messages, system, env, { temperature: 0.4, maxTokens: 700 });
+        reply = await callGroq(messages, system, env, { temperature: 0.4, maxTokens: 700, key: env.GROQ_ACE_API_KEY || env.GROQ_API_KEY });
       } catch (groqError) {
         console.error("[ACE] Groq dự phòng lỗi:", groqError.message);
         throw bad(503, "ACE tạm thời chưa kết nối được AI. Vui lòng thử lại sau.");

@@ -124,23 +124,26 @@
     <section class="ace-chatbot-panel" id="aceChatbotPanel"
              role="dialog" aria-labelledby="aceChatbotTitle" aria-hidden="true" hidden>
         <header class="ace-chatbot-header">
+            <button class="ace-chatbot-header-button ace-chatbot-back" id="aceChatbotBack"
+                    type="button" aria-label="Quay lại danh sách chat" title="Quay lại danh sách chat" hidden>
+                <i data-lucide="arrow-left"></i>
+            </button>
             <div class="ace-chatbot-heading">
                 <img class="ace-chatbot-avatar" src="../assets/chatbot_logo-no-background.png"
                      alt="" aria-hidden="true">
                 <div class="ace-chatbot-heading-copy">
                     <strong id="aceChatbotTitle">ACE</strong>
                     <span>AI Companion for Events</span>
+                    <small><span class="ace-chatbot-status-dot"></span>Đang hoạt động • Trả lời ngay</small>
                 </div>
             </div>
             <div class="ace-chatbot-header-actions">
-                <button class="ace-chatbot-header-button" id="aceChatbotHistoryToggle"
-                        type="button" aria-label="Lịch sử trò chuyện"
-                        aria-controls="aceChatbotHistory" aria-expanded="false"
-                        title="Lịch sử trò chuyện">
-                    <i data-lucide="history"></i>
+                <button class="ace-chatbot-header-button" id="aceChatbotNewChat"
+                        type="button" aria-label="Chat mới" title="Chat mới">
+                    <i data-lucide="square-pen"></i>
                 </button>
                 <button class="ace-chatbot-header-button" id="aceChatbotReset"
-                        type="button" aria-label="Bắt đầu lại" title="Bắt đầu lại" disabled>
+                        type="button" aria-label="Bắt đầu lại" title="Bắt đầu lại" disabled hidden>
                     <i data-lucide="rotate-ccw"></i>
                 </button>
                 <button class="ace-chatbot-header-button" id="aceChatbotMinimize"
@@ -168,9 +171,9 @@
         </div>
 
         <section class="ace-chatbot-history" id="aceChatbotHistory"
-                 aria-label="Lịch sử trò chuyện" hidden>
+                 aria-label="Danh sách đoạn chat">
             <header class="ace-chatbot-history-header">
-                <h2>Lịch sử trò chuyện</h2>
+                <h2>Đoạn chat</h2>
                 <button class="ace-chatbot-history-clear" id="aceChatbotClearHistory"
                         type="button" aria-label="Xóa toàn bộ lịch sử ACE"
                         title="Xóa toàn bộ lịch sử" hidden>
@@ -179,8 +182,9 @@
             </header>
             <div class="ace-chatbot-history-empty" id="aceChatbotHistoryEmpty">
                 <span class="ace-chatbot-history-icon"><i data-lucide="messages-square"></i></span>
-                <strong>Chưa có lịch sử chat</strong>
-                <p>Lịch sử được đồng bộ theo tài khoản đang đăng nhập.</p>
+                <strong>Chưa có đoạn chat nào</strong>
+                <p>Bấm “Chat mới” để bắt đầu trò chuyện với ACE. Lịch sử được đồng bộ theo tài khoản đang đăng nhập.</p>
+                <button class="ace-chatbot-history-new" id="aceChatbotHistoryNew" type="button">Bắt đầu chat mới</button>
             </div>
             <div class="ace-chatbot-history-list" id="aceChatbotHistoryList"></div>
         </section>

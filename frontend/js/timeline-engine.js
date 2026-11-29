@@ -17,27 +17,15 @@
     const HOUR_MS = 3600000;
     const HORIZON_DAYS = 400;             // tìm giờ rảnh tối đa chừng này ngày
     const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-    // GIẢ ĐỊNH TẠM (cần hiệu chỉnh từ lịch sử task): (thấp, phổ biến nhất, cao) nhân với duration, theo độ phức tạp
-    const SPREAD = { 1: [0.9, 1.0, 1.3], 2: [0.85, 1.0, 1.6], 3: [0.8, 1.0, 2.0] };
 
-    /** Bộ sinh số ngẫu nhiên có seed (mulberry32) để mô phỏng tái lập được. */
-    function makeRng(seed) {
-        let a = (seed == null ? Math.floor(Math.random() * 2 ** 32) : seed) >>> 0;
-        return () => {
-            a = (a + 0x6D2B79F5) >>> 0;
-            let t = a;
-            t = Math.imul(t ^ (t >>> 15), t | 1);
-            t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        };
-    }
-
-    /** Lấy mẫu phân phối tam giác (giống random.triangular của Python). */
-    function triangular(rng, low, high, mode) {
-        if (high - low < 1e-12) return low;
-        const u = rng(), c = (mode - low) / (high - low);
-        return u < c ? low + Math.sqrt(u * (high - low) * (mode - low))
-                     : high - Math.sqrt((1 - u) * (high - low) * (high - mode));
+    /** Đẩy hạn SỚM HƠN vào khung giờ làm việc 07:00-22:00 (giờ VN), giống to_work_window() bên Python.
+     * Trước 07:00 -> 22:00 hôm trước, sau 22:00 -> 22:00 hôm đó. */
+    function toWorkWindow(ms) {
+        const vnMidnight = Math.floor((ms + 7 * HOUR_MS) / 86400000) * 86400000 - 7 * HOUR_MS;
+        const endToday = vnMidnight + 22 * HOUR_MS;
+        if (ms < vnMidnight + 7 * HOUR_MS) return endToday - 86400000;
+        if (ms > endToday) return endToday;
+        return ms;
     }
 
     /** Các khoảng rảnh [a, b) (ms) theo thứ tự thời gian từ t0; schedule = {Monday: [[8,12],...]} theo giờ VN. */
@@ -305,11 +293,11 @@
                 // 3. Tính hạn nộp nháp (draft deadline) và feedback
                 const complexity = Math.min(Math.max(Number(t.complexity) || 2, 1), 3);
                 const draftDaysBefore = complexity >= 3 ? 2 : 1;
-                const draftMs = onAirTime - draftDaysBefore * 24 * 3600 * 1000;
+                const draftMs = toWorkWindow(onAirTime - draftDaysBefore * 24 * 3600 * 1000);
                 t.deadline = new Date(draftMs);
 
                 const gapHours = ONAIR_GAP_HOURS[complexity] || 9;
-                t.feedback_due = new Date(onAirTime - gapHours * 3600 * 1000);
+                t.feedback_due = new Date(toWorkWindow(onAirTime - gapHours * 3600 * 1000));
 
                 if (draftMs <= PS) {
                     if (!t.flags.includes("INFEASIBLE")) t.flags.push("INFEASIBLE");
@@ -426,81 +414,6 @@
             return {
                 schedule: sched, totalHours, cpmTotalHours: cpm.totalHours, delayHours: totalHours - cpm.totalHours,
                 late: late.sort(), hiddenLate: hiddenLate.sort(), warnings
-            };
-        }
-
-        /**
-         * Mô phỏng Monte Carlo: xác suất kịp hạn khi thời lượng task dao động (phân phối tam giác theo độ phức tạp).
-         * Giống simulate_completion bên Python. Việc live giữ nguyên thời lượng; chuẩn bị xong muộn hơn lúc live bắt đầu
-         * thì tính là hỏng. Khi đích là việc live cố định, p50 = p80 = p95: hãy nhìn pOnTime.
-         */
-        simulateCompletion(tasks, planStart, { runs = 1000, seed = null, bins = 10, spread = SPREAD, cpm = null } = {}) {
-            const rng = makeRng(seed);
-            const PS = new Date(planStart).getTime();
-            const byId = new Map(tasks.map(t => [t.id, t]));
-            const order = this.checkDependency(tasks).layers.flat();
-            const deps = {};
-            order.forEach(i => { deps[i] = (byId.get(i).depends_on || []).filter(d => byId.has(d) && d !== i); });
-            const liveAt = {}, dl = {};
-            tasks.forEach(t => {
-                if (t.is_live && t.on_air) liveAt[t.id] = (new Date(t.on_air).getTime() - PS) / HOUR_MS;
-                else if (t.deadline) dl[t.id] = (new Date(t.deadline).getTime() - PS) / HOUR_MS;
-            });
-            const finishAll = Object.fromEntries(order.map(i => [i, []]));
-            const okCount = Object.fromEntries(order.map(i => [i, 0]));
-            const critCount = Object.fromEntries(order.map(i => [i, 0]));
-            const totals = [];
-            let projectOk = 0;
-
-            for (let r = 0; r < runs; r++) {
-                const EF = {}, pred = {}, over = {};
-                let okRun = true;
-                for (const i of order) {
-                    const t = byId.get(i);
-                    let best = null;
-                    deps[i].forEach(d => { if (best === null || EF[d] > EF[best]) best = d; });
-                    let es = best !== null ? EF[best] : 0, dur, ok = true;
-                    if (i in liveAt) {
-                        dur = Number(t.duration) || 1;
-                        if (es > liveAt[i] + EPS) { ok = false; over[i] = es - liveAt[i]; pred[i] = best; } else pred[i] = null;
-                        es = liveAt[i];
-                    } else {
-                        const [lo, mode, hi] = spread[Math.min(Math.max(Number(t.complexity) || 2, 1), 3)];
-                        const d0 = Number(t.duration) || 1;
-                        dur = triangular(rng, lo * d0, hi * d0, mode * d0);
-                        pred[i] = best;
-                    }
-                    if (i in dl && es + dur > dl[i] + EPS) { ok = false; over[i] = es + dur - dl[i]; }
-                    EF[i] = es + dur;
-                    finishAll[i].push(EF[i]);
-                    if (ok) okCount[i]++; else okRun = false;
-                }
-                totals.push(Math.max(0, ...Object.values(EF)));
-                const overIds = Object.keys(over);
-                let end = null;
-                if (overIds.length) end = overIds.reduce((a, b) => (over[b] > over[a] || (over[b] === over[a] && b > a)) ? b : a);
-                else end = order.reduce((a, b) => (EF[b] > EF[a] || (EF[b] === EF[a] && b > a)) ? b : a, order[0]);
-                while (end != null) { critCount[end]++; end = pred[end]; }
-                if (okRun) projectOk++;
-            }
-
-            const sortedTotals = totals.slice().sort((a, b) => a - b);
-            const pct = (arr, q) => arr[Math.floor(q * (arr.length - 1))];
-            const lo = sortedTotals[0], hi = sortedTotals[sortedTotals.length - 1], width = (hi - lo) / bins || 1;
-            const histogram = Array.from({ length: bins }, (_, k) => [lo + k * width, lo + (k + 1) * width, 0]);
-            totals.forEach(v => { histogram[Math.min(Math.floor((v - lo) / width), bins - 1)][2]++; });
-            const perTask = {};
-            order.forEach(i => {
-                const fs = finishAll[i].slice().sort((a, b) => a - b);
-                perTask[i] = { pOnTime: okCount[i] / runs, p50: pct(fs, 0.5), p90: pct(fs, 0.9), criticality: critCount[i] / runs };
-            });
-            const risky = Object.entries(perTask).filter(([, v]) => v.pOnTime < 0.9)
-                .sort((a, b) => (a[1].pOnTime - b[1].pOnTime) || (b[1].criticality - a[1].criticality) || (a[0] < b[0] ? -1 : 1))
-                .map(([id, v]) => [id, v.pOnTime, v.criticality]);
-            const cpmHours = (cpm || this.computeCPM(tasks, planStart, planStart)).totalHours;
-            return {
-                runs, pOnTime: projectOk / runs, p50: pct(sortedTotals, 0.5), p80: pct(sortedTotals, 0.8),
-                p95: pct(sortedTotals, 0.95), cpmHours, histogram, tasks: perTask, risky
             };
         }
 
@@ -732,9 +645,8 @@
             // 4. Tính toán CPM Timeline
             const cpm = this.computeCPM(tasks, planStart, eventStart);
 
-            // 5. Timeline theo giờ rảnh người làm (member.schedule tùy chọn) và xác suất kịp hạn (Monte Carlo)
+            // 5. Timeline theo giờ rảnh người làm (member.schedule tùy chọn)
             const resource = this.computeResourceTimeline(tasks, members, planStart, cpm);
-            const simulation = this.simulateCompletion(tasks, planStart, { cpm });
 
             return {
                 ok: true,
@@ -748,7 +660,6 @@
                 cpm,
                 members,
                 resource,
-                simulation,
                 warnings: [...onAirProblems, ...resource.warnings]
             };
         }

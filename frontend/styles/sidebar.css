@@ -847,8 +847,8 @@
 .ace-chatbot-widget {
     position: fixed;
     z-index: 2000;
-    right: 22px;
-    bottom: 20px;
+    right: 16px;
+    bottom: 16px;
     display: flex;
     flex-direction: column;
     align-items: flex-end;
@@ -858,8 +858,8 @@
 }
 
 .ace-chatbot-panel {
-    width: min(384px, calc(100vw - 32px));
-    height: min(540px, calc(100vh - 110px));
+    width: min(380px, calc(100vw - 24px));
+    height: min(500px, calc(100vh - 96px));
     min-height: 340px;
     display: flex;
     flex-direction: column;
@@ -938,7 +938,7 @@
     height: 6px;
     flex: 0 0 6px;
     border-radius: 50%;
-    background: #FFD166;
+    background: #34C759;
 }
 
 .ace-chatbot-header-actions {
@@ -1114,7 +1114,7 @@
 
 .ace-chatbot-history-row {
     display: flex;
-    align-items: stretch;
+    align-items: center;
     gap: 5px;
 }
 
@@ -1122,14 +1122,65 @@
     min-width: 0;
     flex: 1;
     display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 10px 11px;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
     border: 1px solid #E1E5F0;
-    border-radius: 9px;
+    border-radius: 12px;
     background: #fff;
     color: #343B58;
     text-align: left;
+    cursor: pointer;
+}
+
+.ace-chatbot-history-avatar {
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
+    object-fit: contain;
+    border-radius: 50%;
+    background: #EEF0FF;
+}
+
+.ace-chatbot-history-copy {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.ace-chatbot-history-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ace-chatbot-history-time {
+    flex: 0 0 auto;
+    color: #78819D;
+    font-size: 10px;
+    white-space: nowrap;
+}
+
+.ace-chatbot-history-preview {
+    overflow: hidden;
+    color: #78819D;
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ace-chatbot-history-new {
+    margin-top: 12px;
+    padding: 9px 16px;
+    border: 0;
+    border-radius: 10px;
+    background: #626FD4;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 650;
     cursor: pointer;
 }
 
@@ -1320,6 +1371,18 @@
     box-shadow: 0 4px 14px rgba(73, 88, 192, .25);
 }
 
+.ace-chatbot-launcher[hidden] {
+    display: none;
+}
+
+.ace-chatbot-header-button[hidden] {
+    display: none;
+}
+
+.ace-chatbot-back {
+    flex: 0 0 auto;
+}
+
 .ace-chatbot-launcher-avatar {
     width: 32px;
     height: 32px;
@@ -1471,7 +1534,7 @@
 
     .ace-chatbot-panel {
         width: min(384px, calc(100vw - 24px));
-        height: min(540px, calc(100vh - 92px));
+        height: min(500px, calc(100vh - 92px));
         min-height: 300px;
     }
 }

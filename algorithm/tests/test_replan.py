@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from taskplanner import Member, Task, VN_TZ, replan, what_if
+from taskplanner import Member, Task, VN_TZ, replan, to_work_window, what_if
 
 START = datetime(2026, 11, 2, 8, tzinfo=VN_TZ)
 
@@ -75,7 +75,8 @@ def test_replan_suy_on_air_roi_moi_tinh_deadline():
     plan = replan(tasks, [Member("m")], plan_start=START, event_start=event)
     t2 = next(t for t in plan.tasks if t.id == "T2")
     assert t2.on_air == event - timedelta(days=1, hours=3)
-    assert t2.deadline == t2.on_air - timedelta(days=2)
+    # Giữ snap 22:00: hạn thô 06/11 05:00 -> 05/11 22:00
+    assert t2.deadline == to_work_window(t2.on_air - timedelta(days=2)) == datetime(2026, 11, 5, 22, tzinfo=VN_TZ)
     assert plan.warnings == []
 
 

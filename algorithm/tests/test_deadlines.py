@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from taskplanner import (Task, VN_TZ, apply_deadlines, compute_deadlines_dynamic,
-                         compute_deadlines_fixed_days)
+                         compute_deadlines_fixed_days, to_work_window)
 
 NOW = datetime(2026, 11, 1, 0, tzinfo=VN_TZ)
 
@@ -12,8 +12,9 @@ def test_fixed_days_kho_2_ngay_de_1_ngay():
     on_air = NOW + timedelta(days=10)
     kho = compute_deadlines_fixed_days(Task("T", duration=8, complexity=3), NOW, on_air)
     de = compute_deadlines_fixed_days(Task("T", duration=2, complexity=1), NOW, on_air)
-    assert kho.submit == on_air - timedelta(days=2) and kho.feedback_hours == 38
-    assert de.submit == on_air - timedelta(days=1) and de.feedback_hours == 16
+    # Giữ snap 22:00: hạn thô 09/11 00:00 -> 08/11 22:00, 10/11 00:00 -> 09/11 22:00
+    assert kho.submit == to_work_window(on_air - timedelta(days=2)) == datetime(2026, 11, 8, 22, tzinfo=VN_TZ) and kho.feedback_hours == 38
+    assert de.submit == to_work_window(on_air - timedelta(days=1)) == datetime(2026, 11, 9, 22, tzinfo=VN_TZ) and de.feedback_hours == 16
     assert kho.feedback_due == on_air - timedelta(hours=10)      # độ khó 3: cách on-air 10h
     assert de.feedback_due == on_air - timedelta(hours=8)        # độ khó 1: cách on-air 8h
 
@@ -52,7 +53,8 @@ def test_apply_khong_de_deadline_nhap_tay():
              Task("B", on_air=NOW + timedelta(days=5))]
     apply_deadlines(tasks, NOW)
     assert tasks[0].deadline == manual
-    assert tasks[1].deadline == NOW + timedelta(days=4)
+    # Giữ snap 22:00: hạn thô 05/11 00:00 -> 04/11 22:00; deadline nhập tay không bị đè
+    assert tasks[1].deadline == to_work_window(NOW + timedelta(days=4)) == datetime(2026, 11, 4, 22, tzinfo=VN_TZ)
 
 
 from taskplanner import check_on_air_consistency, fill_missing_on_air
@@ -67,7 +69,8 @@ def test_on_air_thieu_duoc_suy_ra_nguoc_tu_ngay_su_kien():
     assert tasks[0].on_air == datetime(2026, 11, 8, 5, tzinfo=VN_TZ)        # 09/11 08:00 - 1 ngày - 3h
     assert "ON_AIR_AUTO" in tasks[0].flags
     apply_deadlines(tasks, start)
-    assert tasks[0].deadline == tasks[0].on_air - timedelta(days=2)         # deadline tính SAU on-air
+    # Giữ snap 22:00: hạn thô 06/11 05:00 -> 05/11 22:00; deadline tính SAU on-air
+    assert tasks[0].deadline == to_work_window(tasks[0].on_air - timedelta(days=2)) == datetime(2026, 11, 5, 22, tzinfo=VN_TZ)
 
 
 def test_on_air_ai_sinh_duoc_giu_nguyen():
