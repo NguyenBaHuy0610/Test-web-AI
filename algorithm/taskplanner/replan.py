@@ -13,6 +13,7 @@ from .conflicts import find_time_conflicts, resolve_with_backup
 from .deadlines import apply_deadlines, check_on_air_consistency, fill_missing_on_air
 from .dependency import check_dependency
 from .models import MAX_MEMBERS, MAX_TASKS, MIN_TASKS, VN_TZ, aware, round_hours
+from .resource_timeline import ResourceTimeline, compute_resource_timeline
 from .timeline import Timeline, compute_timeline
 
 
@@ -25,12 +26,13 @@ class Plan:
     timeline: Optional[Timeline] = None
     alerts: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
+    resource_timeline: Optional[ResourceTimeline] = None
 
 
 def replan(tasks: list, members: list, plan_start: Optional[datetime] = None,
            now: Optional[datetime] = None, max_tasks: int = MAX_TASKS,
            deadline_mode: str = "fixed_days", event_start: Optional[datetime] = None,
-           event_end: Optional[datetime] = None) -> Plan:
+           event_end: Optional[datetime] = None, resource_timeline: bool = False) -> Plan:
     """Chuỗi: kiểm tra phụ thuộc -> (on_air thiếu thì suy ra) -> deadline/feedback -> gán việc -> timeline -> cảnh báo."""
     if len(tasks) < MIN_TASKS:
         raise ValueError("Chưa có task nào")
@@ -64,9 +66,18 @@ def replan(tasks: list, members: list, plan_start: Optional[datetime] = None,
                             f"({aware(event_end):%d/%m}): ngày kết thúc sự kiện phải là on-air của task cuối")
     assignment = assign_task(tasks, members, start=plan_start or now)
     timeline = compute_timeline(tasks, plan_start)
-    warnings += resolve_with_backup(tasks, timeline)
+    warnings += resolve_with_backup(tasks, timeline, members, plan_start or now)
     warnings += check_backups(tasks, members, plan_start or now)
     assignment.assignments = {t.id: (t.assignee, t.backup) for t in tasks if t.id in assignment.assignments}
+    loads = {m.id: 0 for m in members}               # số lần giao / giờ công tính lại sau khi chuyển sang Backup
+    load_hours = {m.id: 0.0 for m in members}
+    for t in tasks:
+        for p in t.people:
+            if p in loads:
+                loads[p] += 1
+                if not t.is_live:
+                    load_hours[p] += t.work_hours
+    assignment.loads, assignment.load_hours = loads, load_hours
     assignment.teams = {t.id: (list(zip(t.assigned, t.backups)) if t.assigned else [(t.assignee, t.backup)])
                         for t in tasks if t.id in assignment.teams}
     for grp in find_time_conflicts(tasks, timeline):
@@ -74,9 +85,13 @@ def replan(tasks: list, members: list, plan_start: Optional[datetime] = None,
             if "TIME_CONFLICT" not in t.flags:
                 t.flags.append("TIME_CONFLICT")
         warnings.append(f"Trùng giờ: {', '.join(t.id for t in grp)} cùng người làm, cùng khung giờ")
+    rt = None
+    if resource_timeline and (plan_start or now) is not None:          # tùy chọn: xếp lịch theo giờ rảnh người làm
+        rt = compute_resource_timeline(tasks, members, plan_start or now, timeline)
+        warnings += rt.warnings
     alerts = check_deadline_alert(tasks, now) if now is not None else []
     return Plan(ok=True, errors=[], tasks=tasks, assignment=assignment,
-                timeline=timeline, alerts=alerts, warnings=warnings)
+                timeline=timeline, alerts=alerts, warnings=warnings, resource_timeline=rt)
 
 
 def what_if(tasks: list, members: list, changes: list,

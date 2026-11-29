@@ -840,10 +840,8 @@ async function initializeAceChatbot(container, user) {
     const input = container.querySelector("#aceChatbotInput");
     const sendButton = container.querySelector("#aceChatbotSendButton");
     const status = container.querySelector("#aceChatbotStatus");
-    const statusText = container.querySelector("#aceChatbotStatusText");
-    const keySetupLink = container.querySelector("#aceChatbotKeySetupLink");
     if (!widget || !launcher || !panel || !historyToggle || !historyView ||
-        !historyEmpty || !historyList || !statusText || !keySetupLink ||
+        !historyEmpty || !historyList ||
         !minimizeButton || !resetButton ||
         !messages || !form || !input || !sendButton || !status || !user?.id) return;
 
@@ -857,10 +855,9 @@ async function initializeAceChatbot(container, user) {
     let requestController = null;
     let historyStorageError = "";
 
-    const setStatus = (message, showKeySetupLink = false) => {
-        statusText.textContent = message;
-        keySetupLink.hidden = !showKeySetupLink;
-        status.hidden = !message && !showKeySetupLink;
+    const setStatus = message => {
+        status.textContent = message;
+        status.hidden = !message;
     };
     const renderHistory = () => {
         historyList.replaceChildren();

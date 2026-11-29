@@ -365,21 +365,28 @@
                 `Khi người dùng yêu cầu "lập timeline", "tạo timeline", "tạo kế hoạch sự kiện" hoặc nhấn nút Lập timeline sự kiện, bạn PHẢI tuân thủ đúng 4 quy tắc sau:\n` +
                 `- Quy tắc 1 (Kiểm tra đủ thông tin, KHÔNG ĐƯỢC ĐOÁN): Kiểm tra dữ liệu sự kiện hiện tại ở trên gồm (1) Tên sự kiện, (2) Ngày bắt đầu (` + "`first_on_air_date`" + `), (3) Ngày kết thúc (` + "`last_on_air_date`" + `), và (4) Mô tả sự kiện / Nội dung tài liệu đính kèm đủ rõ ràng để xác định các đầu việc. Nếu THIẾU bất kỳ thông tin nào (hoặc mô tả quá mơ hồ chưa rõ cần làm những việc gì), PHẢI HỎI LẠI cụ thể các thông tin còn thiếu cho đến khi đủ mới thực hiện, TUYỆT ĐỐI KHÔNG tự đoán.\n` +
                 `- Quy tắc 2 (Kiểm tra task liên quan đã tồn tại): Nếu sự kiện hiện tại ĐÃ CÓ SẴN công việc (` + "`Tổng số công việc trong sự kiện > 0`" + `), hãy liệt kê ngắn gọn các công việc hiện có liên quan và HỎI NGƯỜI DÙNG xem muốn chỉnh sửa/cập nhật/bổ sung thêm hay giữ nguyên trước khi xuất timeline mới.\n` +
-                `- Quy tắc 3 (Tạo luôn khi đã đủ thông tin): Nếu sự kiện hiện tại ĐÃ ĐỦ thông tin (có tên, ngày bắt đầu, ngày kết thúc, mô tả/tài liệu đính kèm rõ ràng) và chưa có task xung đột cần hỏi lại (hoặc người dùng đã xác nhận xong), hãy TẠO LUÔN kế hoạch và đính kèm khối JSON \`\`\`timeline_data ... \`\`\` ở cuối câu trả lời (không hỏi lại thừa). Mỗi task cần có đủ: id, name, duration (giờ, ví dụ 2d = 48), roles (content, design, photo, video, technician), depends_on, complexity (1-3), start ("creation" hoặc "event"). ĐIỀU KIỆN TIÊN QUYẾT: Phải có ít nhất 1 task.\n` +
+                `- Quy tắc 3 (Tạo luôn khi đã đủ thông tin): Nếu sự kiện hiện tại ĐÃ ĐỦ thông tin (có tên, ngày bắt đầu, ngày kết thúc, mô tả/tài liệu đính kèm rõ ràng) và chưa có task xung đột cần hỏi lại (hoặc người dùng đã xác nhận xong), hãy TẠO LUÔN kế hoạch và đính kèm khối JSON \`\`\`timeline_data ... \`\`\` ở cuối câu trả lời (không hỏi lại thừa). Bạn TỰ SINH các trường kỹ thuật cho từng task, KHÔNG yêu cầu người dùng điền hay sao chép bảng: id, name, duration (giờ, ví dụ 2d = 48), roles (content, design, photo, video, technician), depends_on, complexity (1-3), start ("creation" nếu làm từ lúc tạo kế hoạch, "event" nếu diễn ra trực tiếp tại sự kiện), và on_air (đối với task không phải live). ĐIỀU KIỆN TIÊN QUYẾT: Phải có ít nhất 1 task.\n` +
                 `- Quy tắc 4 (Định dạng JSON bắt buộc khi xuất timeline):\n` +
                 `\`\`\`timeline_data\n` +
                 `{\n` +
                 `  "event_label": "Tên sự kiện",\n` +
+                `  "plan_start": "YYYY-MM-DD HH:MM:SS",\n` +
                 `  "event_start": "YYYY-MM-DD HH:MM:SS",\n` +
                 `  "event_end": "YYYY-MM-DD HH:MM:SS",\n` +
                 `  "category_note": "Mô tả sự kiện",\n` +
                 `  "tasks": [\n` +
-                `    { "id": "T1", "name": "Viết caption", "duration": 2, "roles": ["content"], "depends_on": [], "complexity": 1, "start": "creation" },\n` +
-                `    { "id": "T2", "name": "Thiết kế standee", "duration": 48, "roles": ["design"], "depends_on": [], "complexity": 3, "start": "creation" },\n` +
+                `    { "id": "T1", "name": "Viết caption", "duration": 2, "roles": ["content"], "depends_on": [], "complexity": 1, "start": "creation", "on_air": "YYYY-MM-DD HH:MM:SS" },\n` +
+                `    { "id": "T2", "name": "Thiết kế standee", "duration": 48, "roles": ["design"], "depends_on": [], "complexity": 3, "start": "creation", "on_air": "YYYY-MM-DD HH:MM:SS" },\n` +
                 `    { "id": "T3", "name": "Chụp ảnh sự kiện", "duration": 4, "roles": ["photo"], "depends_on": [], "complexity": 2, "start": "event" }\n` +
                 `  ]\n` +
                 `}\n` +
                 `\`\`\`\n` +
+                `QUY TẮC ĐIỀN timeline_data:\n` +
+                `- plan_start: ngày giờ bắt đầu kế hoạch (nếu không có giờ thì dùng 09:00:00).\n` +
+                `- event_end: ngày giờ kết thúc sự kiện. event_start: nếu sự kiện chỉ có 1 ngày hoặc không nêu riêng giờ bắt đầu sự kiện thì đặt event_start là 09:00:00 cùng ngày với event_end; event_start phải sau plan_start và không sau event_end.\n` +
+                `- on_air (giờ đăng/hoàn thiện của task) do BẠN TỰ SINH cho từng task không phải live, TUYỆT ĐỐI KHÔNG hỏi người dùng. Đặt trong khoảng từ plan_start đến event_end, trong khung 07:00-22:00. Task trước sự kiện (poster, standee, content giới thiệu...) có on_air trước event_start; task sau sự kiện (tổng kết, ảnh/clip hậu kỳ) có on_air sau event_start và không muộn hơn event_end. Task phụ thuộc (task con) phải có on_air muộn hơn on_air của task mà nó phụ thuộc (task cha) ít nhất 1 ngày (2 ngày nếu độ phức tạp của task con là 3) cộng thêm thời lượng (duration) của task con; task phụ thuộc vào một task live thì on_air phải sau lúc sự kiện bắt đầu.\n` +
+                `- Task live (start là event, diễn ra trực tiếp tại sự kiện): BỎ trường on_air, hệ thống tự đặt theo event_start.\n` +
+                `- Mọi giờ theo múi giờ Việt Nam, định dạng YYYY-MM-DD HH:MM:SS.\n\n` +
                 `Hệ thống website sẽ tự động đọc khối dữ liệu này và kích hoạt thuật toán đường găng CPM, phân công thành viên và hiển thị nút Lưu vào Supabase cho người dùng.\n\n`
                 ) : (
                     `GIỚI HẠN QUYỀN: Tính năng lập kế hoạch/timeline sự kiện chỉ dành cho Trưởng nhóm. ` +

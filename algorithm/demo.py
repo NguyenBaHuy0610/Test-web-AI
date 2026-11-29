@@ -2,7 +2,8 @@
 from datetime import datetime
 
 from taskplanner import (Member, VN_TZ, apply_deadlines, assign_task, call_ai_api,
-                         check_deadline_alert, check_dependency, compute_timeline, fill_missing_on_air)
+                         check_deadline_alert, check_dependency, compute_resource_timeline, compute_timeline,
+                         fill_missing_on_air, simulate_completion)
 
 created = datetime(2026, 11, 2, 8, tzinfo=VN_TZ)         # NGƯỜI DÙNG NHẬP: bắt đầu kế hoạch (thứ Hai)
 event_end = datetime(2026, 11, 9, 21, tzinfo=VN_TZ)      # NGƯỜI DÙNG NHẬP: kết thúc sự kiện
@@ -53,3 +54,19 @@ print("\n=== 7. CẢNH BÁO 12H ===")
 from datetime import timedelta
 alerts = check_deadline_alert(tasks, min(t.deadline for t in tasks if t.deadline) - timedelta(hours=10))
 print("\n".join(a.message for a in alerts) or "Không có cảnh báo.")
+
+print("\n=== 8. TIMELINE THEO GIỜ RẢNH CỦA NGƯỜI LÀM ===")
+rt = compute_resource_timeline(tasks, members, created, tl)
+print(f"CPM (ai cũng rảnh): {rt.cpm_total_hours:g}h | theo giờ rảnh thật: {rt.total_hours:g}h (chênh {rt.delay_hours:+g}h)")
+for t in tasks:
+    rec = rt.schedule[t.id]
+    if rec["resource_bound"]:
+        print(f"{t.id}: CPM xong lúc {rec['cpm_finish']:g}h, thực tế {rec['finish']:g}h (chờ người làm rảnh)")
+for w in rt.warnings:
+    print("Cảnh báo:", w)
+
+print("\n=== 9. MONTE CARLO: XÁC SUẤT KỊP HẠN ===")
+sim = simulate_completion(tasks, created, runs=1000, seed=1)
+print(f"Xác suất kịp mọi hạn: {sim.p_on_time:.0%} | hoàn thành p50 {sim.p50:g}h, p80 {sim.p80:g}h, p95 {sim.p95:g}h (CPM: {sim.cpm_hours:g}h)")
+for tid, p_ok, crit in sim.risky[:3]:
+    print(f"Dễ trễ: {tid} kịp {p_ok:.0%}, nằm trên đường găng {crit:.0%} số lần chạy")

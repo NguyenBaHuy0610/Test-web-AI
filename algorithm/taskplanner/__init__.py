@@ -7,6 +7,8 @@ Mỗi file một nhiệm vụ:
     deadlines.py     hạn nộp nháp và hạn feedback
     assignment.py    assign_task (Greedy)
     timeline.py      compute_timeline (topo, đường găng)
+    resource_timeline.py  timeline theo giờ rảnh của người làm (list scheduling)
+    simulate.py      Monte Carlo: xác suất kịp hạn, task dễ trễ
     alerts.py        check_deadline_alert
     editing.py       delete_task
     conflicts.py     trùng giờ cùng người, chuyển sang Backup
@@ -29,6 +31,8 @@ from .llm_input import NeedMoreInfo, build_ai_prompt, call_ai_api, missing_info,
 from .members_input import ALL_ROLES, member_from_dict, normalize_roles
 from .models import MAX_MEMBERS, MAX_TASKS, MIN_TASKS, VN_TZ, Member, Task, format_hours, round_hours
 from .replan import Plan, replan, what_if
+from .resource_timeline import ResourceTimeline, compute_resource_timeline
+from .simulate import SimulationResult, simulate_completion
 from .timeline import Timeline, compute_timeline
 from .workhours import AVOID_SUNDAY, WORK_END, WORK_START, to_work_window
 from .workflow import (LABELS, WorkflowError, give_feedback, mark_done, start_task, submit_draft,
