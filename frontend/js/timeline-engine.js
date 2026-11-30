@@ -150,14 +150,23 @@
             }
 
             try {
-                const [membersRes, rolesRes] = await Promise.all([
+                // Chỉ lấy thành viên thuộc workspace hiện tại (có dòng trong
+                // team_members): policy RLS của task_assignments yêu cầu
+                // member_workspace(member_id) = my_workspace_id(), nên gán
+                // người ngoài workspace sẽ làm cả lệnh lưu phân công lỗi
+                // (sự kiện EVT_6fdb951fd3, 11 task).
+                const [membersRes, rolesRes, teamRes] = await Promise.all([
                     client.from("members").select("member_id, member_label, n_tasks_assigned, is_active").eq("is_active", true),
-                    client.from("member_roles").select("member_id, role, in_roster")
+                    client.from("member_roles").select("member_id, role, in_roster"),
+                    client.from("team_members").select("member_id")
                 ]);
 
                 if (membersRes.error) throw membersRes.error;
+                if (rolesRes.error) throw rolesRes.error;
+                if (teamRes.error) throw teamRes.error;
 
-                const members = membersRes.data || [];
+                const inWorkspace = new Set((teamRes.data || []).map(r => String(r.member_id)));
+                const members = (membersRes.data || []).filter(m => inWorkspace.has(String(m.member_id)));
                 const rolesData = rolesRes.data || [];
 
                 const roleMap = new Map();
