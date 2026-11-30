@@ -239,53 +239,90 @@ async function loadDashboardChatHistory() {
 ========================================= */
 
 async function openConversation(id) {
-    try {
-        const conversations = window.GeminiService?.getSavedConversations() || [];
-        const conversation = conversations.find(c => c.id === id);
-        if (!conversation) return;
+    // Ưu tiên bản đã có tin nhắn trong bộ nhớ (vừa chat xong); nếu chưa có
+    // thì tải riêng cuộc đó từ Supabase, không chờ tải cả danh sách.
+    // (Trước đây bấm mở khi danh sách chưa tải xong thì im lặng không làm gì.)
+    const cached = (window.GeminiService?.getSavedConversations() || [])
+        .find(c => c.id === id);
+    let conversation = cached && Array.isArray(cached.messages) && cached.messages.length
+        ? cached
+        : null;
 
-        state.conversationId = conversation.id;
-        state.messages = conversation.messages || [];
-        const linkedEventId = conversation.activeEventId;
-
-        if (linkedEventId && window.supabaseClient) {
-            const { data: linkedEvent, error } = await window.supabaseClient
-                .from("events")
-                .select("event_id, event_label, event_category, category_note, n_tasks, first_on_air_date, last_on_air_date, is_completed, status")
-                .eq("event_id", linkedEventId)
-                .maybeSingle();
-            if (error) throw error;
-            // Ignore a slow response if another conversation was opened in the meantime.
-            if (state.conversationId !== conversation.id) return;
-
-            if (linkedEvent) {
-                state.activeEvent = linkedEvent;
-                // Ngày on-air: lấy từ danh sách sự kiện (có cột on_air_date nếu migration đã chạy).
-                try {
-                    const cached = (await window.GeminiService?.getEventsList?.()) || [];
-                    const found = cached.find(item => item.event_id === linkedEvent.event_id);
-                    if (found?.on_air_date) state.activeEvent.on_air_date = found.on_air_date;
-                } catch { /* bỏ qua, ngày on-air không bắt buộc */ }
-                window.GeminiService?.setActiveEventId(linkedEvent.event_id);
-                if (DOM.noEventCard) DOM.noEventCard.style.display = "none";
-                if (DOM.activeEventSelect) {
-                    let option = [...DOM.activeEventSelect.options]
-                        .find(item => item.value === linkedEvent.event_id);
-                    if (!option) {
-                        option = document.createElement("option");
-                        option.value = linkedEvent.event_id;
-                        DOM.activeEventSelect.appendChild(option);
-                    }
-                    option.textContent = `${linkedEvent.event_label} - ${linkedEvent.category_note || linkedEvent.event_category || linkedEvent.event_id}`;
-                    DOM.activeEventSelect.value = linkedEvent.event_id;
-                }
-                updateEventCardUI(linkedEvent);
+    if (!conversation) {
+        setChatStatus("Đang tải cuộc trò chuyện...", "loading");
+        try {
+            if (!state.currentUser?.id) {
+                throw new Error("Không xác định được tài khoản đang đăng nhập.");
             }
+            conversation = await window.AIConversationStore.get(state.currentUser.id, id);
+        } catch (error) {
+            console.error("Không thể mở cuộc trò chuyện:", error);
+            setChatStatus(`Không mở được cuộc trò chuyện: ${error.message || "Lỗi Supabase."}`, "error");
+            return;
         }
-        renderAllMessages();
+        if (!conversation) {
+            setChatStatus("Không tìm thấy cuộc trò chuyện này trong lịch sử.", "error");
+            return;
+        }
+        const list = window.GeminiService?.getSavedConversations() || [];
+        const index = list.findIndex(item => item.id === id);
+        if (index >= 0) list[index] = conversation;
+        else list.unshift(conversation);
+        window.GeminiService?.setSavedConversations(list);
+    }
+
+    state.conversationId = conversation.id;
+    state.messages = conversation.messages || [];
+    // Vẽ tin nhắn NGAY, không chờ tải dữ liệu sự kiện (trước đây phải chờ
+    // tải xong sự kiện + danh sách sự kiện mới vẽ nên bấm mở thấy chậm/trống).
+    renderAllMessages();
+    setChatStatus(
+        state.messages.length ? "" : "Cuộc trò chuyện này chưa có tin nhắn nào được lưu.",
+        state.messages.length ? "" : "error"
+    );
+
+    // Tải sự kiện liên kết chạy nền để cập nhật banner và ô chọn sự kiện.
+    loadLinkedEvent(conversation);
+}
+
+async function loadLinkedEvent(conversation) {
+    const linkedEventId = conversation.activeEventId;
+    if (!linkedEventId || !window.supabaseClient) return;
+    try {
+        const { data: linkedEvent, error } = await window.supabaseClient
+            .from("events")
+            .select("event_id, event_label, event_category, category_note, n_tasks, first_on_air_date, last_on_air_date, is_completed, status")
+            .eq("event_id", linkedEventId)
+            .maybeSingle();
+        if (error) throw error;
+        // Bỏ qua phản hồi chậm nếu người dùng đã mở cuộc khác trong lúc chờ.
+        if (state.conversationId !== conversation.id) return;
+
+        if (linkedEvent) {
+            state.activeEvent = linkedEvent;
+            // Ngày on-air: lấy từ danh sách sự kiện (có cột on_air_date nếu migration đã chạy).
+            try {
+                const cached = (await window.GeminiService?.getEventsList?.()) || [];
+                const found = cached.find(item => item.event_id === linkedEvent.event_id);
+                if (found?.on_air_date) state.activeEvent.on_air_date = found.on_air_date;
+            } catch { /* bỏ qua, ngày on-air không bắt buộc */ }
+            window.GeminiService?.setActiveEventId(linkedEvent.event_id);
+            if (DOM.noEventCard) DOM.noEventCard.style.display = "none";
+            if (DOM.activeEventSelect) {
+                let option = [...DOM.activeEventSelect.options]
+                    .find(item => item.value === linkedEvent.event_id);
+                if (!option) {
+                    option = document.createElement("option");
+                    option.value = linkedEvent.event_id;
+                    DOM.activeEventSelect.appendChild(option);
+                }
+                option.textContent = `${linkedEvent.event_label} - ${linkedEvent.category_note || linkedEvent.event_category || linkedEvent.event_id}`;
+                DOM.activeEventSelect.value = linkedEvent.event_id;
+            }
+            updateEventCardUI(linkedEvent);
+        }
     } catch (error) {
-        console.error("Không thể mở cuộc trò chuyện:", error);
-        renderAllMessages();
+        console.error("Không thể tải sự kiện liên kết:", error);
     }
 }
 

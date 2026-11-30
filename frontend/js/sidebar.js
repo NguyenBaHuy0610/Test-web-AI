@@ -706,6 +706,9 @@ function initializeChatHistoryToggle(container) {
 }
 
 window.AIConversationStore = {
+    // Danh sách nhẹ cho sidebar: chỉ id/tiêu đề/sự kiện liên kết, KHÔNG tải
+    // cột messages (nặng: chứa cả bảng timeline + văn bản tệp đính kèm).
+    // Nội dung tin nhắn tải riêng từng cuộc khi mở (get) để mở nhanh.
     async list(userId) {
         const client = window.supabaseClient;
         if (!client?.from || !userId) {
@@ -714,7 +717,7 @@ window.AIConversationStore = {
 
         const { data, error } = await client
             .from("ai_conversations")
-            .select("id, title, messages, active_event_id, created_at, updated_at")
+            .select("id, title, active_event_id, created_at, updated_at")
             .eq("user_id", userId)
             .order("updated_at", { ascending: false })
             .limit(100);
@@ -723,11 +726,37 @@ window.AIConversationStore = {
         return (data || []).map(conversation => ({
             id: conversation.id,
             title: conversation.title,
-            messages: Array.isArray(conversation.messages) ? conversation.messages : [],
+            messages: [],
             activeEventId: conversation.active_event_id || null,
             createdAt: conversation.created_at,
             updatedAt: conversation.updated_at
         }));
+    },
+
+    // Tải đầy đủ 1 cuộc trò chuyện (kèm tin nhắn) khi người dùng mở nó.
+    async get(userId, conversationId) {
+        const client = window.supabaseClient;
+        if (!client?.from || !userId || !conversationId) {
+            throw new Error("Không thể xác định cuộc trò chuyện cần mở.");
+        }
+
+        const { data, error } = await client
+            .from("ai_conversations")
+            .select("id, title, messages, active_event_id, created_at, updated_at")
+            .eq("user_id", userId)
+            .eq("id", conversationId)
+            .maybeSingle();
+        if (error) throw error;
+        if (!data) return null;
+
+        return {
+            id: data.id,
+            title: data.title,
+            messages: Array.isArray(data.messages) ? data.messages : [],
+            activeEventId: data.active_event_id || null,
+            createdAt: data.created_at,
+            updatedAt: data.updated_at
+        };
     },
 
     async save(userId, conversation) {
