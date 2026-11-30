@@ -501,6 +501,20 @@
         "Khẩn cấp": "Urgent",
         "Mức độ:": "Priority:",
         "Mở công việc": "Open task",
+        "Mở hướng dẫn sử dụng": "Open user guide",
+        "Hướng dẫn sử dụng": "User guide",
+        "Đóng hướng dẫn": "Close guide",
+        "Đang tải hướng dẫn…": "Loading guides…",
+        "Liên kết Google Docs không hợp lệ.": "The Google Docs link is invalid.",
+        "File assets/tutorial_member cần chứa link Google Docs hợp lệ.": "The assets/tutorial_member file must contain a valid Google Docs link.",
+        "File assets/tutorial_leader cần chứa link Google Docs hợp lệ.": "The assets/tutorial_leader file must contain a valid Google Docs link.",
+        "Link trong assets/tutorial_member không đúng định dạng Google Docs.": "The link in assets/tutorial_member is not in the expected Google Docs format.",
+        "Link trong assets/tutorial_leader không đúng định dạng Google Docs.": "The link in assets/tutorial_leader is not in the expected Google Docs format.",
+        "Không thể mở tài liệu hướng dẫn.": "Unable to open the guide.",
+        "Kiểm tra link Google Docs trong file assets/tutorial_member hoặc tutorial_leader.": "Check the Google Docs link in the assets/tutorial_member or tutorial_leader file.",
+        "Kiểm tra link Google Docs trong file assets/tutorial_member.": "Check the Google Docs link in the assets/tutorial_member file.",
+        "Kiểm tra link Google Docs trong file assets/tutorial_leader.": "Check the Google Docs link in the assets/tutorial_leader file.",
+        "Không xác định được vai trò để mở hướng dẫn.": "Unable to determine which role-specific guide to open.",
         "Đánh dấu đã đọc": "Mark all as read",
         "Thu nhỏ": "Minimize",
         "Bắt đầu lại": "Start over",
@@ -543,7 +557,8 @@
         "Cao": "High",
         "Trung bình": "Medium",
         "Đang tải dữ liệu công việc...": "Loading task data...",
-        "Không thể tải dữ liệu lịch sử:": "Unable to load event history:"
+        "Không thể tải dữ liệu lịch sử:": "Unable to load event history:",
+        "Không thể tải tutorial:": "Unable to load the tutorial:"
     };
 
     const textSources = new WeakMap();
@@ -687,6 +702,8 @@
         if (match) return `Unable to update password: ${match[1]}`;
         match = key.match(/^Không thể tải dữ liệu lịch sử:\s*(.*)$/);
         if (match) return `Unable to load event history: ${match[1]}`;
+        match = key.match(/^Không thể tải file (tutorial_member|tutorial_leader): HTTP (\d+)$/);
+        if (match) return `Unable to load ${match[1]} tutorial file: HTTP ${match[2]}`;
         match = key.match(/^Không thể tạo sự kiện:\s*(.*)$/);
         if (match) return `Unable to create event: ${match[1]}`;
         match = key.match(/^Không thể hoàn tất sự kiện:\s*(.*)$/);

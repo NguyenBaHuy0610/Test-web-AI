@@ -322,6 +322,9 @@ function formatMessage(content) {
 
 function renderTimelinePlanCard(plan) {
     const { event, tasks, cpm } = plan;
+    const codeOf = id => (plan.codeById && plan.codeById[id]) || id;
+    const isAddPlan = plan.mode === "add";
+    const isViewPlan = plan.mode === "view";
     const card = document.createElement("div");
     card.className = "timeline-preview-card";
 
@@ -335,9 +338,14 @@ function renderTimelinePlanCard(plan) {
         const primary = t.assignee_name || "Chưa phân công";
         const backup = t.backup_name ? `<br><small style="color:#64748b;">(Dự phòng: ${t.backup_name})</small>` : "";
 
-        return `<tr>
-            <td><strong>${t.id}</strong></td>
-            <td><strong>${escapeHTML(t.name)}</strong></td>
+        const isNew = isAddPlan && !t.is_existing;
+        const depCodes = (t.depends_on || []).map(codeOf);
+        const newBadge = isNew ? ` <span style="background:#dcfce7;color:#166534;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:4px;">MỚI</span>` : "";
+        const depNote = isNew && depCodes.length ? `<br><small style="color:#64748b;">Làm sau ${depCodes.join(", ")}</small>` : "";
+
+        return `<tr${isNew ? ' style="background:rgba(34,197,94,0.10);"' : ""}>
+            <td><strong>${t.code || t.id}</strong></td>
+            <td><strong>${escapeHTML(t.name)}</strong>${newBadge}${depNote}</td>
             <td>${t.duration}h</td>
             <td>${primary}${backup}</td>
             <td>${onAirStr}</td>
@@ -349,13 +357,13 @@ function renderTimelinePlanCard(plan) {
 
     card.innerHTML = `
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
-            <strong style="color: var(--primary-dark); font-size: 14px;">📊 KẾ HOẠCH & TIMELINE: ${escapeHTML(event.event_label || "Sự kiện mới")}</strong>
+            <strong style="color: var(--primary-dark); font-size: 14px;">${isAddPlan ? "➕ TIMELINE SAU KHI THÊM TASK:" : (isViewPlan ? "📋 TIMELINE HIỆN TẠI:" : "📊 KẾ HOẠCH & TIMELINE:")} ${escapeHTML(event.event_label || "Sự kiện mới")}</strong>
             <span style="font-size: 11.5px; color: #475569; background: #e0e7ff; padding: 2px 8px; border-radius: 4px; font-weight: 600;">
                 Tổng thời lượng tối thiểu: ${cpm.totalHours} giờ
             </span>
         </div>
         <p style="font-size: 12px; color: #475569; margin: 0 0 8px;">
-            📌 Đường găng (Critical Path): <strong style="color: #b91c1c;">${cpm.criticalPath.join(" → ") || "Không có"}</strong>
+            📌 Đường găng (Critical Path): <strong style="color: #b91c1c;">${cpm.criticalPath.map(codeOf).join(" → ") || "Không có"}</strong>
         </p>
         <div style="overflow-x: auto;">
             <table class="timeline-table">
@@ -379,7 +387,7 @@ function renderTimelinePlanCard(plan) {
         <div style="margin-top: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
             <button type="button" class="btn-confirm-save">
                 <i data-lucide="database" style="width: 14px; height: 14px;"></i>
-                Xác nhận & Lưu vào Supabase
+                ${isAddPlan ? "Xác nhận & Lưu task mới" : "Xác nhận & Lưu vào Supabase"}
             </button>
             <span class="save-status-msg" style="font-size: 12px; color: #64748b;"></span>
         </div>
@@ -387,6 +395,10 @@ function renderTimelinePlanCard(plan) {
 
     const saveBtn = card.querySelector(".btn-confirm-save");
     const statusMsg = card.querySelector(".save-status-msg");
+    if (isViewPlan) {
+        saveBtn.closest("div").remove();
+        return card;
+    }
 
     saveBtn.addEventListener("click", async () => {
         saveBtn.disabled = true;
@@ -411,7 +423,7 @@ function renderTimelinePlanCard(plan) {
             // Gửi thông báo xác nhận vào khung chat
             const confirmMsg = {
                 role: "assistant",
-                content: `🎉 **Đã lưu thành công sự kiện:** **${result.event_label}** (Mã: \`${result.event_id}\`) vào cơ sở dữ liệu Supabase!\n\n` +
+                content: `🎉 **${plan.mode === "add" ? "Đã thêm công việc vào sự kiện" : "Đã lưu thành công sự kiện"}:** **${result.event_label}** (Mã: \`${result.event_id}\`) vào cơ sở dữ liệu Supabase!\n\n` +
                          `✅ **Số công việc đã lưu:** ${result.task_count} công việc\n` +
                          `📌 **Truy xuất dữ liệu:** Các công việc này hiện đã hiển thị đồng bộ trên [Danh sách công việc](task-list.html) và [Lịch & Deadline](task-calendar.html).\n` +
                          `🎯 Dashboard hiện đã tự động chuyển theo dõi sang sự kiện này.`
@@ -685,14 +697,22 @@ async function sendMessage(message) {
                 const parsed = JSON.parse(timelineMatch[1]);
                 if (state.activeEvent?.event_id) {
                     parsed.event_id = state.activeEvent.event_id;
+                    if (!parsed.event_label) parsed.event_label = state.activeEvent.event_label;
+                    // Khoảng ngày người dùng đặt cho sự kiện = khung bắt buộc của mọi on-air/deadline
+                    if (state.activeEvent.first_on_air_date && state.activeEvent.last_on_air_date) {
+                        parsed.window_start = state.activeEvent.first_on_air_date;
+                        parsed.window_end = state.activeEvent.last_on_air_date;
+                    }
                 }
-                if (parsed.tasks && parsed.tasks.length >= 1) {
+                if ((parsed.tasks && parsed.tasks.length >= 1) || parsed.mode === "view") {
+                    parsed.tasks = parsed.tasks || [];
                     const planResult = await window.TimelineEngine.planTimeline(parsed, parsed.tasks);
                     if (planResult.ok) {
                         detectedPlan = planResult;
                         state.pendingTimelinePlan = planResult;
                     } else {
                         console.warn("[TimelineEngine] Thuật toán báo lỗi:", planResult.error);
+                        result.reply += `\n\n⚠️ Không dựng được bảng timeline: ${planResult.error}`;
                     }
                 }
             } catch (err) {

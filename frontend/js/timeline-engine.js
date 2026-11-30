@@ -97,6 +97,42 @@
         };
     }
 
+    /** 00:00 giờ VN của ngày chứa ms. */
+    function vnMidnight(ms) {
+        return Math.floor((ms + 7 * HOUR_MS) / 86400000) * 86400000 - 7 * HOUR_MS;
+    }
+
+    /**
+     * Khoảng thời gian cho phép của kế hoạch: từ 07:00 ngày bắt đầu đến 22:00 ngày kết thúc (giờ VN).
+     * Mọi on-air / deadline / feedback của task bắt buộc nằm trong khoảng này.
+     */
+    function buildWindow(startMs, endMs) {
+        const lo = vnMidnight(startMs) + 7 * HOUR_MS;
+        let hi = vnMidnight(endMs) + 22 * HOUR_MS;
+        if (hi < lo) hi = lo;
+        return { lo, hi };
+    }
+
+    const clampMs = (ms, lo, hi) => Math.min(Math.max(ms, lo), hi);
+
+    /**
+     * AI hay bịa năm cũ (vd 2024) khi người dùng chỉ nói "1/12". Nếu sự kiện kết thúc cách đây > 180 ngày
+     * thì dời toàn bộ mốc thời gian lên đúng năm hiện tại (giữ nguyên ngày/tháng/giờ).
+     */
+    function yearShiftFor(eventEnd) {
+        const nowYear = Number(vnParts(new Date()).date.slice(0, 4));
+        const endYear = Number(vnParts(eventEnd).date.slice(0, 4));
+        const stale = eventEnd.getTime() < Date.now() - 180 * 86400000;
+        return stale && endYear < nowYear ? nowYear - endYear : 0;
+    }
+
+    function shiftYears(date, years) {
+        if (!date || !years) return date;
+        const { date: d, time } = vnParts(date);
+        const [y, mo, da] = d.split("-");
+        return parseVN(`${Number(y) + years}-${mo}-${da} ${time}`);
+    }
+
     class TimelineEngine {
         constructor() {
             this.membersCache = null;
@@ -221,10 +257,13 @@
         /**
          * Tính toán Deadline và On-Air (ngược từ event_start)
          */
-        computeDeadlinesAndOnAir(tasks, planStart, eventStart, eventEnd) {
+        computeDeadlinesAndOnAir(tasks, planStart, eventStart, eventEnd, win) {
             const PS = new Date(planStart).getTime();
-            const ES = new Date(eventStart).getTime();
-            const EE = eventEnd ? new Date(eventEnd).getTime() : ES;
+            const EE0 = eventEnd ? new Date(eventEnd).getTime() : new Date(eventStart).getTime();
+            // Khung bắt buộc: từ ngày bắt đầu sự kiện đến ngày kết thúc sự kiện
+            const { lo: WLO, hi: WHI } = win || buildWindow(new Date(eventStart).getTime(), EE0);
+            const ES = clampMs(new Date(eventStart).getTime(), WLO, WHI);
+            const EE = clampMs(EE0, WLO, WHI);
             const byId = new Map(tasks.map(t => [t.id, t]));
             const childrenMap = new Map();
             tasks.forEach(t => childrenMap.set(t.id, []));
@@ -242,7 +281,7 @@
             const afterEvent = new Set();
             const liveEnd = new Map();            // id việc live -> thời điểm kết thúc (ms)
             tasks.forEach(t => {
-                if (t.start === "event" || t.is_live) liveEnd.set(t.id, ES + (Number(t.duration) || 1) * 3600000);
+                if (t.start === "event" || t.is_live) liveEnd.set(t.id, (t.is_existing && t.on_air ? new Date(t.on_air).getTime() : ES) + (Number(t.duration) || 1) * 3600000);
             });
             const latestLiveEnd = new Map();      // id -> mốc việc live muộn nhất mà nó phụ thuộc
             topoOrder.forEach(id => {
@@ -262,6 +301,7 @@
             // 1. Việc live (start == 'event') gán on_air = eventStart
             tasks.forEach(t => {
                 t.flags = t.flags || [];
+                if (t.is_existing) return;      // task đã có: giữ nguyên on-air / deadline trong DB
                 if (t.start === "event" || t.is_live) {
                     t.is_live = true;
                     t.on_air = new Date(ES);
@@ -274,7 +314,7 @@
             // 2. Suy ngược on-air cho các việc trước sự kiện
             [...topoOrder].reverse().forEach(tid => {
                 const t = byId.get(tid);
-                if (t.is_live) return;
+                if (t.is_live || t.is_existing) return;
 
                 let onAirTime = t.on_air ? new Date(t.on_air).getTime() : ES;
                 if (!t.on_air) {
@@ -290,16 +330,27 @@
                     if (!t.flags.includes("ON_AIR_AUTO")) t.flags.push("ON_AIR_AUTO");
                 }
 
+                // Ép on-air nằm trong khung sự kiện (AI có thể sinh on_air trước ngày bắt đầu / sau ngày kết thúc)
+                const onAirClamped = clampMs(onAirTime, WLO, WHI);
+                if (onAirClamped !== onAirTime) {
+                    onAirTime = onAirClamped;
+                    t.on_air = new Date(onAirTime);
+                    if (!t.flags.includes("WINDOW_CLAMPED")) t.flags.push("WINDOW_CLAMPED");
+                }
+
                 // 3. Tính hạn nộp nháp (draft deadline) và feedback
                 const complexity = Math.min(Math.max(Number(t.complexity) || 2, 1), 3);
                 const draftDaysBefore = complexity >= 3 ? 2 : 1;
-                const draftMs = toWorkWindow(onAirTime - draftDaysBefore * 24 * 3600 * 1000);
+                const rawDraftMs = toWorkWindow(onAirTime - draftDaysBefore * 24 * 3600 * 1000);
+                // Deadline không được trước ngày bắt đầu và không được sau on-air
+                const draftMs = clampMs(rawDraftMs, WLO, onAirTime);
+                if (draftMs !== rawDraftMs && !t.flags.includes("WINDOW_CLAMPED")) t.flags.push("WINDOW_CLAMPED");
                 t.deadline = new Date(draftMs);
 
                 const gapHours = ONAIR_GAP_HOURS[complexity] || 9;
-                t.feedback_due = new Date(toWorkWindow(onAirTime - gapHours * 3600 * 1000));
+                t.feedback_due = new Date(clampMs(toWorkWindow(onAirTime - gapHours * 3600 * 1000), WLO, onAirTime));
 
-                if (draftMs <= PS) {
+                if (rawDraftMs <= Math.max(PS, WLO)) {
                     if (!t.flags.includes("INFEASIBLE")) t.flags.push("INFEASIBLE");
                 } else if ((draftMs - PS) / 3600000 < (t.duration || 1)) {
                     if (!t.flags.includes("COMPRESSED")) t.flags.push("COMPRESSED");
@@ -470,7 +521,7 @@
             const layers = depRes.layers;
 
             layers.forEach(layer => {
-                const pending = layer.map(id => tasks.find(t => t.id === id)).filter(Boolean);
+                const pending = layer.map(id => tasks.find(t => t.id === id)).filter(t => t && !t.is_existing);
 
                 while (pending.length) {
                     // Sắp xếp: task ít ứng viên nhất xếp trước (MRV)
@@ -544,7 +595,7 @@
                 let es = deps.length ? Math.max(...deps.map(d => EF[d])) : 0.0;
 
                 if (t.is_live) {
-                    const eventOffsetHours = Math.max((ES_TIME - PS) / 3600000, 0);
+                    const eventOffsetHours = Math.max(((t.is_existing && t.on_air ? new Date(t.on_air).getTime() : ES_TIME) - PS) / 3600000, 0);
                     es = Math.max(es, eventOffsetHours);
                 }
 
@@ -599,21 +650,96 @@
         /**
          * Chạy trọn vẹn thuật toán lập kế hoạch
          */
-        async planTimeline(eventData, rawTasks) {
-            if (!rawTasks || rawTasks.length < 1) {
+        async planTimeline(eventData, rawTasks) {  // rawTasks được gán lại khi sửa năm
+            if ((!rawTasks || rawTasks.length < 1) && eventData.mode !== "view") {
                 throw new Error("Cần có ít nhất 1 công việc (task) để bắt đầu tạo timeline.");
             }
+            rawTasks = rawTasks || [];
 
             const client = window.supabaseClient;
             const members = await this.fetchMembersWithRoles(client);
 
-            const planStart = eventData.plan_start ? parseVN(eventData.plan_start) : new Date();
-            const eventStart = eventData.event_start ? parseVN(eventData.event_start) : new Date(Date.now() + 7 * 86400000);
-            const eventEnd = eventData.event_end ? parseVN(eventData.event_end) : new Date(eventStart.getTime() + 12 * 3600000);
+            let planStart = eventData.plan_start ? parseVN(eventData.plan_start) : new Date();
+            let eventStart = eventData.event_start ? parseVN(eventData.event_start) : new Date(Date.now() + 7 * 86400000);
+            let eventEnd = eventData.event_end ? parseVN(eventData.event_end) : new Date(eventStart.getTime() + 12 * 3600000);
 
-            // Chuẩn hóa danh sách task
-            const tasks = rawTasks.map((t, idx) => ({
-                id: t.id || `T_${idx + 1}`,
+            // Sửa năm cũ do AI bịa (vd 2024 thay vì năm hiện tại) cho mọi mốc thời gian
+            const yShift = yearShiftFor(eventEnd);
+            if (yShift) {
+                planStart = shiftYears(planStart, yShift);
+                eventStart = shiftYears(eventStart, yShift);
+                eventEnd = shiftYears(eventEnd, yShift);
+                rawTasks = rawTasks.map(t => t.on_air ? { ...t, on_air: shiftYears(parseVN(t.on_air), yShift) } : t);
+            }
+            // Kế hoạch chỉ chạy trong khung [ngày bắt đầu, ngày kết thúc] của sự kiện
+            // Khung kế hoạch = khoảng ngày của sự kiện đã đặt trong hệ thống (vd 09/11 - 03/12).
+            // Ngày diễn ra thật (event_start/event_end, vd tập huấn 28-29/11) chỉ là một phần nằm trong khung đó.
+            // Nếu sự kiện chưa có khoảng ngày thì mới lấy theo event_start/event_end của AI.
+            const dbStart = eventData.window_start ? parseVN(`${eventData.window_start} 00:00:00`) : null;
+            const dbEnd = eventData.window_end ? parseVN(`${eventData.window_end} 00:00:00`) : null;
+            const hasDbWindow = dbStart && dbEnd && !isNaN(dbStart) && !isNaN(dbEnd) && dbEnd >= dbStart;
+            const win = hasDbWindow
+                ? buildWindow(dbStart.getTime(), dbEnd.getTime())
+                : buildWindow(eventStart.getTime(), eventEnd.getTime());
+            if (planStart.getTime() < win.lo) planStart = new Date(win.lo);
+
+            // Chế độ THÊM TASK / XEM LẠI: gộp task đã có trong DB + task mới thành MỘT timeline hoàn chỉnh
+            const isView = eventData.mode === "view";
+            const isAdd = (eventData.mode === "add" || isView) && Boolean(eventData.event_id);
+            let existing = [];
+            let assignRows = [];
+            const addWarnings = [];
+            if (isAdd && client) {
+                const { data: exData, error: exErr } = await client
+                    .from("tasks")
+                    .select("task_id, task_no, task_title, on_air_at, on_air_date, package_deadline_at, description")
+                    .eq("event_id", eventData.event_id)
+                    .neq("is_cancelled", true);
+                if (exErr) console.warn("[TimelineEngine] Không tải được task hiện có:", exErr);
+                existing = exData || [];
+                if (existing.length) {
+                    const { data: asData } = await client
+                        .from("task_assignments")
+                        .select("task_id, member_id, assignment_state")
+                        .in("task_id", existing.map(x => x.task_id));
+                    assignRows = asData || [];
+                }
+            }
+            const existingById = new Map(existing.map(x => [String(x.task_id), x]));
+
+            // Mã T1..Tn mà AI nhìn thấy trong dữ liệu (xếp theo on-air hiện có) -> mã hệ thống trong DB
+            const onAirOf = x => (x.on_air_at ? new Date(x.on_air_at).getTime() : Infinity);
+            const existingSorted = [...existing].sort((x, y) =>
+                onAirOf(x) === onAirOf(y) ? (x.task_no || 0) - (y.task_no || 0) : (onAirOf(x) < onAirOf(y) ? -1 : 1));
+            const codeToDbId = new Map(existingSorted.map((x, i) => [`T${i + 1}`, String(x.task_id)]));
+
+            // Task đã có: giữ nguyên on-air, deadline, người phụ trách từ DB
+            const memberNameById = new Map(members.map(m => [String(m.id), m.name]));
+            const existingTasks = existing.map(x => {
+                const desc = x.description || "";
+                const dur = Number((desc.match(/Thời lượng:\s*([\d.]+)h/) || [])[1]) || 4;
+                const cx = Number((desc.match(/Độ phức tạp:\s*(\d)/) || [])[1]) || 2;
+                const depText = (desc.match(/Phụ thuộc:\s*([^.]*)\./) || [])[1] || "";
+                const deps = depText.split(",").map(v => v.trim()).filter(v => existingById.has(v));
+                const onAir = x.on_air_at ? new Date(x.on_air_at) : null;
+                const dl = x.package_deadline_at ? new Date(x.package_deadline_at) : null;
+                const live = Boolean(onAir && dl && onAir.getTime() === dl.getTime());   // việc live lưu deadline = on-air
+                const as = assignRows.find(a => a.task_id === x.task_id && a.assignment_state === "assigned" && a.member_id);
+                return {
+                    id: String(x.task_id), name: x.task_title || String(x.task_id), duration: dur, effort: null,
+                    roles_required: [], depends_on: deps, complexity: cx,
+                    start: live ? "event" : "creation", is_live: live,
+                    on_air: onAir, deadline: live ? null : dl, feedback_due: null,
+                    flags: live ? ["LIVE"] : [], is_existing: true,
+                    assignee: as ? String(as.member_id) : null,
+                    assignee_name: as ? (memberNameById.get(String(as.member_id)) || String(as.member_id)) : null,
+                    backup: null, backup_name: null
+                };
+            });
+
+            // Chuẩn hóa danh sách task mới
+            const newTasks = rawTasks.map((t, idx) => ({
+                id: t.id || `N${idx + 1}`,
                 name: t.name || t.task_title || `Công việc ${idx + 1}`,
                 duration: Number(t.duration) || (t.duration?.endsWith?.("d") ? parseFloat(t.duration) * 24 : 4),
                 effort: t.effort ? Number(t.effort) : null,
@@ -623,8 +749,33 @@
                 start: t.start || (t.is_live ? "event" : ""),
                 is_live: Boolean(t.is_live || t.start === "event"),
                 on_air: t.on_air ? parseVN(t.on_air) : null,
-                flags: []
+                flags: [],
+                is_existing: false
             }));
+
+            if (isAdd) {
+                newTasks.forEach(t => { if (existingById.has(String(t.id))) t.id = `${t.id}_new`; });
+                const newIds = new Set(newTasks.map(t => String(t.id)));
+                newTasks.forEach(t => {
+                    // phụ thuộc: mã hệ thống (T012), mã T trong danh sách (T3) hoặc id task mới; không tồn tại thì bỏ + cảnh báo
+                    t.depends_on = (t.depends_on || []).map(d => String(d).trim()).filter(Boolean).map(d => {
+                        if (existingById.has(d) || newIds.has(d)) return d;
+                        if (codeToDbId.has(d.toUpperCase())) return codeToDbId.get(d.toUpperCase());
+                        addWarnings.push(`${t.name}: bỏ phụ thuộc "${d}" vì không tồn tại trong sự kiện`);
+                        return null;
+                    }).filter(Boolean);
+                    // on-air phải muộn hơn task cha đã có ít nhất 1 ngày (2 ngày nếu complexity = 3) + thời lượng
+                    const gapMs = (t.complexity >= 3 ? 2 : 1) * 86400000 + (Number(t.duration) || 1) * HOUR_MS;
+                    const lb = Math.max(0, ...t.depends_on
+                        .filter(d => existingById.has(d))
+                        .map(d => { const x = existingById.get(d); return x.on_air_at ? new Date(x.on_air_at).getTime() + gapMs : 0; }));
+                    if (lb > 0 && !t.is_live && (!t.on_air || t.on_air.getTime() < lb)) t.on_air = new Date(lb);
+                });
+            }
+            const tasks = isAdd ? [...existingTasks, ...newTasks] : newTasks;
+            if (!tasks.length) {
+                return { ok: false, error: "Sự kiện này chưa có công việc nào để hiển thị." };
+            }
 
             // 1. Kiểm tra vòng lặp
             const depCheck = this.checkDependency(tasks);
@@ -636,31 +787,65 @@
             }
 
             // 2. Tính On-Air & Deadlines
-            this.computeDeadlinesAndOnAir(tasks, planStart, eventStart, eventEnd);
+            this.computeDeadlinesAndOnAir(tasks, planStart, eventStart, eventEnd, win);
             const onAirProblems = this.checkOnAirConsistency(tasks);
 
-            // 3. Phân công Greedy
+            // Hạn feedback của task đã có (DB không lưu cột này nên tính lại)
+            tasks.filter(t => t.is_existing && !t.is_live && t.on_air).forEach(t => {
+                const gap = ONAIR_GAP_HOURS[Math.min(Math.max(Number(t.complexity) || 2, 1), 3)] || 9;
+                t.feedback_due = new Date(toWorkWindow(new Date(t.on_air).getTime() - gap * HOUR_MS));
+            });
+
+            // 3. Phân công Greedy (task đã có giữ nguyên người phụ trách)
             this.assignMembers(tasks, members);
 
+            // Mốc 0 của CPM phải không muộn hơn mọi mốc của task đã có
+            let cpmStart = planStart;
+            if (isAdd) {
+                const times = tasks.filter(t => t.is_existing).flatMap(t => [t.on_air, t.deadline])
+                    .filter(Boolean).map(d => new Date(d).getTime());
+                if (times.length) cpmStart = new Date(Math.min(planStart.getTime(), ...times));
+            }
+
             // 4. Tính toán CPM Timeline
-            const cpm = this.computeCPM(tasks, planStart, eventStart);
+            const cpm = this.computeCPM(tasks, cpmStart, eventStart);
 
             // 5. Timeline theo giờ rảnh người làm (member.schedule tùy chọn)
-            const resource = this.computeResourceTimeline(tasks, members, planStart, cpm);
+            const resource = this.computeResourceTimeline(tasks, members, cpmStart, cpm);
+
+            // Xếp toàn bộ task theo thứ tự thời gian (on-air, rồi tầng phụ thuộc, task cũ trước task mới) và đánh mã T1..Tn
+            const layerOf = new Map();
+            depCheck.layers.forEach((layer, i) => layer.forEach(id => layerOf.set(id, i)));
+            const atOf = t => (t.on_air ? new Date(t.on_air).getTime() : Infinity);
+            const sortedTasks = tasks.map((t, i) => ({ t, i })).sort((x, y) => {
+                const ax = atOf(x.t), ay = atOf(y.t);
+                if (ax !== ay) return ax < ay ? -1 : 1;
+                const lx = layerOf.get(x.t.id) || 0, ly = layerOf.get(y.t.id) || 0;
+                if (lx !== ly) return lx - ly;
+                if (Boolean(x.t.is_existing) !== Boolean(y.t.is_existing)) return x.t.is_existing ? -1 : 1;
+                return x.i - y.i;
+            }).map(x => x.t);
+            const codeById = {};
+            sortedTasks.forEach((t, i) => { t.code = `T${i + 1}`; codeById[t.id] = t.code; });
+            cpm.criticalPath.sort((x, y) => parseInt(codeById[x].slice(1), 10) - parseInt(codeById[y].slice(1), 10));
 
             return {
                 ok: true,
+                mode: isView ? "view" : (isAdd ? "add" : "full"),
+                codeById,
+                window: { start: win.lo, end: win.hi },
+                existing: existing.map(x => ({ task_id: x.task_id, on_air_date: x.on_air_date })),
                 event: {
                     ...eventData,
                     plan_start: planStart,
                     event_start: eventStart,
                     event_end: eventEnd
                 },
-                tasks,
+                tasks: sortedTasks,
                 cpm,
                 members,
                 resource,
-                warnings: [...onAirProblems, ...resource.warnings]
+                warnings: [...addWarnings, ...onAirProblems, ...resource.warnings]
             };
         }
 
@@ -673,7 +858,12 @@
                 throw new Error("Không tìm thấy kết nối Supabase. Vui lòng kiểm tra lại cấu hình.");
             }
 
-            const { event, tasks } = plan;
+            if (plan.mode === "view") throw new Error("Đây chỉ là bản xem timeline hiện tại, không có gì để lưu.");
+            const { event } = plan;
+            const isAdd = plan.mode === "add";
+            // Thêm task: chỉ lưu task MỚI; task đã có giữ nguyên trong DB
+            const tasks = isAdd ? plan.tasks.filter(t => !t.is_existing) : plan.tasks;
+            if (!tasks.length) throw new Error("Không có task mới để lưu.");
             const { data: { user }, error: userError } = await client.auth.getUser();
             if (userError) throw userError;
             if (!user) throw new Error("Vui lòng đăng nhập để lưu sự kiện.");
@@ -696,9 +886,12 @@
                 targetEventId = `EVT_${String(nextNum).padStart(2, "0")}`;
             }
 
-            const onAirDates = tasks.map(t => t.on_air ? vnParts(t.on_air).date : null).filter(Boolean);
-            const firstOnAir = onAirDates.length ? onAirDates.sort()[0] : vnParts(new Date(event.event_start)).date;
-            const lastOnAir = onAirDates.length ? onAirDates.sort().slice(-1)[0] : vnParts(new Date(event.event_end)).date;
+            const existingCount = isAdd ? (plan.existing || []).length : 0;
+            const existingDates = isAdd ? (plan.existing || []).map(x => x.on_air_date).filter(Boolean) : [];
+            const onAirDates = [...existingDates, ...tasks.map(t => t.on_air ? vnParts(t.on_air).date : null).filter(Boolean)].sort();
+            // Khoảng ngày sự kiện: ưu tiên khung kế hoạch; không lấy min/max on-air của task (làm lệch ngày người dùng đặt)
+            const firstOnAir = plan.window ? vnParts(new Date(plan.window.start)).date : (onAirDates[0] || vnParts(new Date(event.event_start)).date);
+            const lastOnAir = plan.window ? vnParts(new Date(plan.window.end)).date : (onAirDates.slice(-1)[0] || vnParts(new Date(event.event_end)).date);
 
             // 2. Chèn / cập nhật bảng events
             const eventPayload = {
@@ -706,16 +899,42 @@
                 event_label: event.event_label || `Sự kiện ${targetEventId}`,
                 event_category: event.event_category || "event",
                 category_note: event.category_note || event.description || "Lập kế hoạch tự động bởi AI Assistant",
-                n_tasks: tasks.length,
+                n_tasks: existingCount + tasks.length,
                 first_on_air_date: firstOnAir,
                 last_on_air_date: lastOnAir,
                 workspace_id: workspace.workspace_id,
                 status: event.status || "draft"
             };
 
-            const { error: eventError } = await client
+            // Sự kiện ĐÃ TỒN TẠI (thêm task, hoặc lập timeline cho sự kiện người dùng đã tạo): chỉ cập nhật số task,
+            // giữ nguyên tên / mô tả / trạng thái / khoảng ngày người dùng đã đặt (chỉ điền ngày nếu đang trống).
+            const { data: existingEvent } = await client
                 .from("events")
-                .upsert(eventPayload, { onConflict: "event_id" });
+                .select("event_id, first_on_air_date, last_on_air_date")
+                .eq("event_id", targetEventId)
+                .maybeSingle();
+
+            let eventError = null;
+            if (existingEvent) {
+                let currentCount = existingCount;
+                if (!isAdd) {
+                    const { count } = await client
+                        .from("tasks")
+                        .select("task_id", { count: "exact", head: true })
+                        .eq("event_id", targetEventId)
+                        .neq("is_cancelled", true);
+                    currentCount = count || 0;
+                }
+                const { error } = await client.from("events").update({
+                    n_tasks: currentCount + tasks.length,
+                    first_on_air_date: existingEvent.first_on_air_date || firstOnAir,
+                    last_on_air_date: existingEvent.last_on_air_date || lastOnAir
+                }).eq("event_id", targetEventId);
+                eventError = error;
+            } else {
+                const { error } = await client.from("events").upsert(eventPayload, { onConflict: "event_id" });
+                eventError = error;
+            }
 
             if (eventError) {
                 console.warn("[TimelineEngine] Không thể lưu bảng events (có thể do quyền RLS):", eventError);
@@ -769,8 +988,8 @@
                     event_id: targetEventId,
                     task_title: t.name,
                     task_type: taskType,
-                    submission_label: `${i + 1}. ${t.name}`,
-                    description: `Độ phức tạp: ${t.complexity || 2}/3. Thời lượng: ${t.duration}h. Phụ thuộc: ${(t.depends_on || []).map(id => taskIdByReference.get(String(id)) || id).join(", ") || "Không"}.`,
+                    submission_label: `${existingCount + i + 1}. ${t.name}`,
+                    description: `Độ phức tạp: ${t.complexity || 2}/3. Thời lượng: ${t.duration}h. Phụ thuộc: ${[...(t.external_deps || []), ...(t.depends_on || [])].map(id => taskIdByReference.get(String(id)) || id).join(", ") || "Không"}.`,
                     on_air_date: onAirDate,
                     on_air_time: onAirTime,
                     on_air_at: onAirIso,
@@ -779,7 +998,10 @@
                     package_deadline_at: deadlineIso,
                     is_cancelled: false,
                     post_done: false,
-                    status: "todo",
+                    // Trạng thái hợp lệ trong DB (tasks_status_check) là
+                    // not_started / in_progress / pending_review / completed;
+                    // "todo" không nằm trong danh sách nên bị lỗi khi lưu.
+                    status: "not_started",
                     progress: 0
                 });
 

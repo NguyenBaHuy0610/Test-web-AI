@@ -288,7 +288,15 @@
                     technician: "Technician"
                 };
 
-                (tasks || []).forEach((t, idx) => {
+                // Xếp theo thời gian on-air và đánh mã T1..Tn: cùng cách đánh mã với bảng timeline trên giao diện
+                const sortedTasks = [...(tasks || [])].sort((a, b) => {
+                    const ka = a.on_air_date ? `${a.on_air_date} ${a.on_air_time || "00:00:00"}` : "9999";
+                    const kb = b.on_air_date ? `${b.on_air_date} ${b.on_air_time || "00:00:00"}` : "9999";
+                    if (ka !== kb) return ka < kb ? -1 : 1;
+                    return (a.task_no || 0) - (b.task_no || 0);
+                });
+
+                sortedTasks.forEach((t, idx) => {
                     const deadline = t.package_deadline_date
                         ? `${t.package_deadline_date} ${t.package_deadline_time || ""}`.trim()
                         : "Chưa có deadline";
@@ -311,7 +319,7 @@
                         }).join(", ");
                     }
 
-                    text += `${idx + 1}. [${t.task_id}] "${t.task_title}" (Loại: ${t.task_type || "Công việc"})\n`;
+                    text += `${idx + 1}. [T${idx + 1}] "${t.task_title}" (Loại: ${t.task_type || "Công việc"}; mã hệ thống: ${t.task_id})\n`;
                     if (t.submission_label) text += `   - Nhãn: ${t.submission_label}\n`;
                     if (t.description) text += `   - Mô tả: ${t.description.replace(/\n+/g, " ")}\n`;
                     text += `   - Hạn chót (Deadline): ${deadline}\n`;
@@ -349,6 +357,7 @@
             const isLeader = this.isLeader();
 
             // SYSTEM INSTRUCTION NGHIÊM NGẶT - CHỐNG BỊA ĐẶT THÔNG TIN & HỖ TRỢ LẬP TIMELINE
+            const todayVN = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
             const systemInstruction = 
                 `Bạn là AECPT AI Assistant - trợ lý ảo thông minh, trung thực của ban Multimedia thuộc tổ chức AECPT.\n\n` +
                 `QUYỀN HẠN VÀ PHẠM VI DỮ LIỆU BẮT BUỘC:\n` +
@@ -361,10 +370,11 @@
                 `   -> Bạn PHẢI TỪ CHỐI THẲNG THẮN VÀ LỊCH SỰ: "Thông tin này không có trong dữ liệu của sự kiện ${event.event_label}. Tôi chỉ có quyền truy cập vào dữ liệu của sự kiện đang diễn ra này và tuyệt đối không được cung cấp thông tin ngoài phạm vi."\n` +
                 `4. Nếu trường dữ liệu ghi "Chưa phân công" hoặc không có hạn chót, phải trả lời chính xác là "Chưa phân công" hoặc "Chưa có hạn chót", KHÔNG ĐƯỢC tự bịa tên người hay ngày tháng.\n\n` +
                 (isLeader ? (
+                `HÔM NAY là ${todayVN} (giờ Việt Nam). Nếu người dùng chỉ nói ngày/tháng mà không nói năm (vd \"1/12\") thì dùng năm hiện tại, hoặc năm kế tiếp nếu ngày đó đã qua quá lâu; TUYỆT ĐỐI KHÔNG dùng năm trong quá khứ (không được tự ý dùng 2024, 2025).\n\n` +
                 `TÍNH NĂNG ĐẶC BIỆT - LẬP KẾ HOẠCH & TIMELINE CHO SỰ KIỆN:\n` +
-                `Khi người dùng yêu cầu "lập timeline", "tạo timeline", "tạo kế hoạch sự kiện" hoặc nhấn nút Lập timeline sự kiện, bạn PHẢI tuân thủ đúng 4 quy tắc sau:\n` +
+                `Khi người dùng yêu cầu "lập timeline", "tạo timeline", "tạo kế hoạch sự kiện" hoặc nhấn nút Lập timeline sự kiện, bạn PHẢI tuân thủ đúng các quy tắc sau:\n` +
                 `- Quy tắc 1 (Kiểm tra đủ thông tin, KHÔNG ĐƯỢC ĐOÁN): Kiểm tra dữ liệu sự kiện hiện tại ở trên gồm (1) Tên sự kiện, (2) Ngày bắt đầu (` + "`first_on_air_date`" + `), (3) Ngày kết thúc (` + "`last_on_air_date`" + `), và (4) Mô tả sự kiện / Nội dung tài liệu đính kèm đủ rõ ràng để xác định các đầu việc. Nếu THIẾU bất kỳ thông tin nào (hoặc mô tả quá mơ hồ chưa rõ cần làm những việc gì), PHẢI HỎI LẠI cụ thể các thông tin còn thiếu cho đến khi đủ mới thực hiện, TUYỆT ĐỐI KHÔNG tự đoán.\n` +
-                `- Quy tắc 2 (Kiểm tra task liên quan đã tồn tại): Nếu sự kiện hiện tại ĐÃ CÓ SẴN công việc (` + "`Tổng số công việc trong sự kiện > 0`" + `), hãy liệt kê ngắn gọn các công việc hiện có liên quan và HỎI NGƯỜI DÙNG xem muốn chỉnh sửa/cập nhật/bổ sung thêm hay giữ nguyên trước khi xuất timeline mới.\n` +
+                `- Quy tắc 2 (Kiểm tra task liên quan đã tồn tại; CHỈ áp dụng khi người dùng muốn lập lại/tạo mới toàn bộ timeline, TUYỆT ĐỐI KHÔNG áp dụng khi người dùng yêu cầu THÊM task - xem Quy tắc 5): Nếu sự kiện hiện tại ĐÃ CÓ SẴN công việc (` + "`Tổng số công việc trong sự kiện > 0`" + `), hãy liệt kê ngắn gọn các công việc hiện có liên quan và HỎI NGƯỜI DÙNG xem muốn chỉnh sửa/cập nhật/bổ sung thêm hay giữ nguyên trước khi xuất timeline mới.\n` +
                 `- Quy tắc 3 (Tạo luôn khi đã đủ thông tin): Nếu sự kiện hiện tại ĐÃ ĐỦ thông tin (có tên, ngày bắt đầu, ngày kết thúc, mô tả/tài liệu đính kèm rõ ràng) và chưa có task xung đột cần hỏi lại (hoặc người dùng đã xác nhận xong), hãy TẠO LUÔN kế hoạch và đính kèm khối JSON \`\`\`timeline_data ... \`\`\` ở cuối câu trả lời (không hỏi lại thừa). Bạn TỰ SINH các trường kỹ thuật cho từng task, KHÔNG yêu cầu người dùng điền hay sao chép bảng: id, name, duration (giờ, ví dụ 2d = 48), roles (content, design, photo, video, technician), depends_on, complexity (1-3), start ("creation" nếu làm từ lúc tạo kế hoạch, "event" nếu diễn ra trực tiếp tại sự kiện), và on_air (đối với task không phải live). ĐIỀU KIỆN TIÊN QUYẾT: Phải có ít nhất 1 task.\n` +
                 `- Quy tắc 4 (Định dạng JSON bắt buộc khi xuất timeline):\n` +
                 `\`\`\`timeline_data\n` +
@@ -381,10 +391,29 @@
                 `  ]\n` +
                 `}\n` +
                 `\`\`\`\n` +
+                `- Quy tắc 5 (THÊM TASK vào sự kiện đã có - KHÔNG ĐƯỢC HỎI LẠI): Khi người dùng nói \"thêm task ...\", \"bổ sung task ...\", \"thêm công việc ...\" (kể cả chỉ nêu tên việc), bạn PHẢI TỰ QUYẾT ĐỊNH TOÀN BỘ, TUYỆT ĐỐI KHÔNG hỏi lại về thời lượng, vai trò, độ phức tạp, loại bắt đầu, task phụ thuộc, deadline hay on_air, và không hỏi xác nhận thêm. Chỉ khi tên việc hoàn toàn không hiểu được mới hỏi đúng 1 câu. Cách làm:\n` +
+                `   a) Dựa vào tên việc, mô tả sự kiện, tài liệu đính kèm và DANH SÁCH TASK HIỆN CÓ (mã task, on-air, deadline, mô tả có sẵn độ phức tạp/thời lượng) để suy ra: duration (giờ, theo kinh nghiệm thực tế của loại việc đó), roles (content, design, photo, video, technician), complexity 1-3, start (\"creation\" hoặc \"event\"), và depends_on.\n` +
+                `   b) depends_on: chọn task hiện có mà việc mới thật sự cần làm sau (dùng đúng mã T trong danh sách, ví dụ T3; ví dụ video recap/hậu kỳ phụ thuộc task ghi hình/quay chụp; bài tổng kết phụ thuộc task diễn ra sự kiện). Nếu không có quan hệ rõ ràng thì để [].\n` +
+                `   c) Vị trí: chọn on_air hợp lý trong dòng thời gian của sự kiện (task hậu kỳ/recap sau thời điểm sự kiện diễn ra; task chuẩn bị trước), nằm trong khoảng ngày của sự kiện, và muộn hơn on-air của task cha ít nhất 1 ngày (2 ngày nếu complexity 3) cộng duration. Nếu mục \"Thời gian On-air\" của sự kiện ghi \"Chưa rõ\" thì lấy ngày on-air sớm nhất và muộn nhất của các task hiện có làm khoảng ngày; KHÔNG hỏi người dùng.\n` +
+                `   d) Trả lời NGẮN (2-4 dòng): nêu task thêm, thời lượng, vai trò, phụ thuộc vào task nào, và vì sao đặt ở vị trí/ngày đó. Sau đó xuất ngay khối timeline_data theo định dạng riêng của chế độ thêm:\n` +
+                `\`\`\`timeline_data\n` +
+                `{\n` +
+                `  \"mode\": \"add\",\n` +
+                `  \"plan_start\": \"YYYY-MM-DD 07:00:00\",\n` +
+                `  \"event_start\": \"YYYY-MM-DD HH:MM:SS\",\n` +
+                `  \"event_end\": \"YYYY-MM-DD HH:MM:SS\",\n` +
+                `  \"tasks\": [\n` +
+                `    { \"id\": \"N1\", \"name\": \"Chỉnh sửa video recap\", \"duration\": 12, \"roles\": [\"video\"], \"depends_on\": [\"T3\"], \"complexity\": 2, \"start\": \"creation\", \"on_air\": \"YYYY-MM-DD HH:MM:SS\" }\n` +
+                `  ]\n` +
+                `}\n` +
+                `\`\`\`\n` +
+                `   e) Chế độ thêm: CHỈ liệt kê task MỚI (không lặp lại task cũ), id của task mới đặt tạm là N1, N2... (hệ thống tự xếp toàn bộ task theo thứ tự thời gian và đánh lại mã T1..Tn, bạn KHÔNG cần quan tâm đến mã cuối cùng; trong câu trả lời hãy gọi task mới bằng TÊN, không gọi là N1). Hệ thống sẽ tự hiển thị lại NGUYÊN bảng timeline đã chèn task mới. plan_start = ngày bắt đầu khoảng kế hoạch; event_start/event_end = thời điểm sự kiện thực sự diễn ra (như trên). Các quy tắc về khung thời gian, năm và on_air bên dưới vẫn áp dụng.\n` +
+                `- Quy tắc 6 (XEM LẠI TIMELINE khi sự kiện đã có task): Khi người dùng nói \"xem lại timeline\", \"coi lại timeline\", \"cho xem timeline hiện tại\", trả lời 1 câu rồi xuất khối timeline_data CHỈ gồm: {\"mode\": \"view\", \"plan_start\": ..., \"event_start\": ..., \"event_end\": ..., \"tasks\": []} (mảng tasks rỗng). TUYỆT ĐỐI KHÔNG xuất lại toàn bộ danh sách task đã có ở chế độ thường vì sẽ bị lưu trùng; hệ thống tự đọc task từ cơ sở dữ liệu và hiển thị bảng.\n` +
                 `QUY TẮC ĐIỀN timeline_data:\n` +
-                `- plan_start: ngày giờ bắt đầu kế hoạch (nếu không có giờ thì dùng 09:00:00).\n` +
+                `- KHUNG KẾ HOẠCH BẮT BUỘC: khoảng ngày của sự kiện (mục \"Thời gian On-air\" trong dữ liệu, hoặc ngày bắt đầu/kết thúc do người dùng cung cấp trong chat, vd 9/11 đến 3/12) là khoảng thời gian của TOÀN BỘ kế hoạch. MỌI on_air và hạn nộp của MỌI task phải nằm trong khoảng này: không sớm hơn ngày bắt đầu, không muộn hơn ngày kết thúc. event_start/event_end là thời điểm sự kiện THỰC SỰ diễn ra (vd buổi tập huấn 28-29/11 theo mô tả), có thể chỉ là một phần của khoảng kế hoạch. Task chuẩn bị đặt TRƯỚC event_start, task hậu kỳ đặt SAU event_end, tất cả vẫn trong khoảng kế hoạch. Hãy dàn đều on_air của các task theo thời gian (mỗi task một ngày/giờ hợp lý khác nhau), TUYỆT ĐỐI KHÔNG đặt tất cả vào cùng một ngày hay cùng một giờ.\n` +
+                `- plan_start: đúng bằng ngày bắt đầu của khoảng kế hoạch (07:00:00 nếu không có giờ), KHÔNG được sớm hơn ngày đó.\n` +
                 `- event_end: ngày giờ kết thúc sự kiện. event_start: nếu sự kiện chỉ có 1 ngày hoặc không nêu riêng giờ bắt đầu sự kiện thì đặt event_start là 09:00:00 cùng ngày với event_end; event_start phải sau plan_start và không sau event_end.\n` +
-                `- on_air (giờ đăng/hoàn thiện của task) do BẠN TỰ SINH cho từng task không phải live, TUYỆT ĐỐI KHÔNG hỏi người dùng. Đặt trong khoảng từ plan_start đến event_end, trong khung 07:00-22:00. Task trước sự kiện (poster, standee, content giới thiệu...) có on_air trước event_start; task sau sự kiện (tổng kết, ảnh/clip hậu kỳ) có on_air sau event_start và không muộn hơn event_end. Task phụ thuộc (task con) phải có on_air muộn hơn on_air của task mà nó phụ thuộc (task cha) ít nhất 1 ngày (2 ngày nếu độ phức tạp của task con là 3) cộng thêm thời lượng (duration) của task con; task phụ thuộc vào một task live thì on_air phải sau lúc sự kiện bắt đầu.\n` +
+                `- on_air (giờ đăng/hoàn thiện của task) do BẠN TỰ SINH cho từng task không phải live, TUYỆT ĐỐI KHÔNG hỏi người dùng. Đặt trong khoảng từ plan_start đến event_end (hạn nộp của task = on_air trừ 1 ngày, 2 ngày nếu complexity 3, nên on_air của task phải đủ muộn để hạn nộp vẫn không sớm hơn ngày bắt đầu), trong khung 07:00-22:00. Task trước sự kiện (poster, standee, content giới thiệu...) có on_air không sau event_start; task sau sự kiện (tổng kết, ảnh/clip hậu kỳ) có on_air sau event_start và không muộn hơn event_end. Task phụ thuộc (task con) phải có on_air muộn hơn on_air của task mà nó phụ thuộc (task cha) ít nhất 1 ngày (2 ngày nếu độ phức tạp của task con là 3) cộng thêm thời lượng (duration) của task con; task phụ thuộc vào một task live thì on_air phải sau lúc sự kiện bắt đầu.\n` +
                 `- Task live (start là event, diễn ra trực tiếp tại sự kiện): BỎ trường on_air, hệ thống tự đặt theo event_start.\n` +
                 `- Mọi giờ theo múi giờ Việt Nam, định dạng YYYY-MM-DD HH:MM:SS.\n\n` +
                 `Hệ thống website sẽ tự động đọc khối dữ liệu này và kích hoạt thuật toán đường găng CPM, phân công thành viên và hiển thị nút Lưu vào Supabase cho người dùng.\n\n`
