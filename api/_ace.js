@@ -21,7 +21,9 @@ const GEMINI_MODELS = [
   "gemini-3.1-flash-lite",
   "gemini-flash-latest"
 ];
-const GROQ_MODELS = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile"];
+// llama-3.3-70b-versatile đã bị Groq gỡ (trả 404 từ 30/11/2026, log Vercel
+// 12:37:19) nên đổi model dự phòng sang llama-3.1-8b-instant (đang Operational).
+const GROQ_MODELS = ["openai/gpt-oss-120b", "llama-3.1-8b-instant"];
 
 const SYSTEM_PROMPT = `Bạn là ACE (AI Companion for Events), trợ lý của hệ thống AECPT (AI Event Comm-plan Tracker) do ban Multimedia sử dụng để quản lý kế hoạch truyền thông sự kiện.
 
