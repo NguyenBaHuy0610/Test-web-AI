@@ -269,33 +269,47 @@ async function callGemini(messages, system, env, { preferred, temperature = 0.4,
 // Groq: thử lần lượt các model, tự chuyển model khi hết quota/quá tải.
 // key riêng theo từng luồng: GROQ_API_KEY cho Dashboard timeline, GROQ_ACE_API_KEY
 // cho ACE (dự phòng). Không có GROQ_ACE_API_KEY thì ACE dùng chung GROQ_API_KEY.
-async function callGroq(messages, system, env, { temperature = 0.1, maxTokens = 3000, key: keyOverride } = {}) {
-  const key = keyOverride || env.GROQ_API_KEY;
-  if (!key) throw new Error("Chưa cấu hình GROQ_API_KEY");
+// Timeline còn có key dự phòng GROQ_API_KEY_BACKUP (truyền qua backupKey): khi
+// key chính hết hạn mức (429) hoặc không hợp lệ (401) thì tự đổi sang key dự
+// phòng, hết cả hai key mới qua Gemini.
+async function callGroq(messages, system, env, { temperature = 0.1, maxTokens = 3000, key: keyOverride, backupKey } = {}) {
+  const keys = [...new Set([keyOverride || env.GROQ_API_KEY, backupKey].filter(Boolean))];
+  if (!keys.length) throw new Error("Chưa cấu hình GROQ_API_KEY");
   const list = [...new Set([env.GROQ_MODEL, ...GROQ_MODELS].filter(Boolean))];
   let lastError = null;
-  for (const model of list) {
-    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json; charset=utf-8", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model,
-        temperature,
-        max_tokens: maxTokens,
-        messages: [{ role: "system", content: system }, ...messages]
-      })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok) {
-      const text = data?.choices?.[0]?.message?.content;
-      if (text) return String(text).trim();
-      lastError = new Error(`Groq (${model}) không trả về nội dung`);
-      continue;
+  for (let ki = 0; ki < keys.length; ki++) {
+    const key = keys[ki];
+    const keyLabel = ki === 0 ? "key chính" : "key dự phòng";
+    let tryNextKey = true;
+    for (const model of list) {
+      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json; charset=utf-8", Authorization: `Bearer ${key}` },
+        body: JSON.stringify({
+          model,
+          temperature,
+          max_tokens: maxTokens,
+          messages: [{ role: "system", content: system }, ...messages]
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const text = data?.choices?.[0]?.message?.content;
+        if (text) return String(text).trim();
+        lastError = new Error(`Groq (${model}) không trả về nội dung`);
+        continue;
+      }
+      const message = data?.error?.message || `Groq HTTP ${res.status}`;
+      lastError = new Error(`${model}: ${message}`);
+      // Key không hợp lệ (401): bỏ key này, thử key dự phòng (nếu có).
+      if (res.status === 401) {
+        console.warn(`[AI] Groq ${keyLabel} không hợp lệ (401), thử key tiếp theo...`);
+        break;
+      }
+      if (!retryableStatus(res.status, message)) { tryNextKey = false; break; }
+      console.warn(`[AI] Groq model ${model} chưa sẵn sàng (${res.status}), thử model tiếp theo...`);
     }
-    const message = data?.error?.message || `Groq HTTP ${res.status}`;
-    lastError = new Error(`${model}: ${message}`);
-    if (!retryableStatus(res.status, message)) break;
-    console.warn(`[AI] Groq model ${model} chưa sẵn sàng (${res.status}), thử model tiếp theo...`);
+    if (!tryNextKey) break;
   }
   throw lastError || new Error("Groq không phản hồi");
 }
@@ -381,7 +395,7 @@ async function handleTimelineChat({ authHeader, body, env }) {
       }
     } else {
       try {
-        reply = await callGroq(messages, system, env);
+        reply = await callGroq(messages, system, env, { backupKey: env.GROQ_API_KEY_BACKUP });
       } catch (groqError) {
         console.error("[Timeline] Groq lỗi:", groqError.message);
         try {
