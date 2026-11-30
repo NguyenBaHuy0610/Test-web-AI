@@ -1,0 +1,162 @@
+﻿id,name,label,hard
+1,Thiết kế mockup áo thun,1,0
+2,Thu âm podcast tổng kết,1,1
+3,Cắt reels từ video sự kiện,1,0
+4,Gửi thư mời diễn giả,0,0
+5,Thiết kế áo đồng phục sự kiện,1,0
+6,Chup anh su kien,1,0
+7,Làm bộ sticker cho sự kiện,1,0
+8,Làm animation logo,1,0
+9,Thiết kế poster sự kiện,1,0
+10,Lập danh sách tham dự,0,0
+11,Liên hệ nhà tài trợ,0,1
+12,Mua pin và dây nối điện,0,0
+13,Làm motion graphic mở đầu,1,0
+14,Chuẩn bị tài liệu đào tạo,0,0
+15,Làm ấn phẩm cảm ơn,1,1
+16,Edit video cảm ơn nhà tài trợ,1,0
+17,Gửi thư cảm ơn diễn giả,0,1
+18,Chụp ảnh sản phẩm tài trợ,1,0
+19,Viết kịch bản video giới thiệu,1,0
+20,Lên chương trình buổi tập huấn,0,0
+21,Quay video buổi tập huấn,1,0
+22,Ký xác nhận giấy chứng nhận,0,0
+23,Quay video cảm nghĩ người tham dự,1,0
+24,Mở đơn đăng ký tham gia,0,0
+25,Quay behind the scenes,1,0
+26,Phát phiếu khảo sát,0,0
+27,Làm hợp đồng với nhà tài trợ,0,0
+28,Vận chuyển standee đến hội trường,0,1
+29,In ấn tài liệu tập huấn,0,0
+30,Thiết kế standee chào mừng,1,0
+31,Cập nhật danh sách khách mời,0,0
+32,Quay phim khai mạc,1,0
+33,Chụp ảnh tập thể cuối chương trình,1,0
+34,Thanh toán chi phí địa điểm,0,0
+35,Viet bai dang fanpage,1,0
+36,Sản xuất teaser TikTok,1,0
+37,Tổng hợp chi phí,0,0
+38,Đăng bài đếm ngược trên Facebook,0,0
+39,Soạn bài giảng kỹ năng mềm,0,0
+40,Chuẩn bị khu vực gửi xe,0,0
+41,Thuê xe đưa đón khách,0,0
+42,Xác nhận lịch với diễn giả,0,0
+43,Chuẩn bị tea break,0,0
+44,Chỉnh sửa ảnh sự kiện,1,0
+45,Thiết kế banner Facebook,1,0
+46,Chấm bài kiểm tra,0,0
+47,Setup máy quay và micro thu âm,1,1
+48,Lập dự toán kinh phí,0,0
+49,Chỉnh sửa video aftermovie,1,0
+50,Dat phong hoi truong,0,0
+51,Chụp ảnh check-in cho khách tham dự,1,0
+52,Viết thông cáo báo chí,1,0
+53,Đặt tiệc trà giữa giờ,0,0
+54,Dựng teaser giới thiệu sự kiện,1,0
+55,Thiet ke poster su kien,1,0
+56,Hoàn trả thiết bị thuê,0,0
+57,Kiểm tra máy chiếu và điều hòa,0,1
+58,Thiết kế backdrop sân khấu,1,0
+59,Thiết kế thẻ tên ban tổ chức,1,0
+60,Dựng video recap,1,0
+61,Mua quà lưu niệm cho khách mời,0,0
+62,Đặt xe vận chuyển thiết bị,0,1
+63,Phân công nhân sự trực,0,0
+64,Họp ban tổ chức,0,1
+65,Soạn đề thi cuối khóa,0,0
+66,Trang trí hội trường,0,1
+67,Điểm danh học viên,0,0
+68,Biên tập video recap,1,0
+69,Thuê phòng họp cho diễn giả,0,0
+70,Lên kịch bản chương trình cho MC,0,1
+71,Chuẩn bị phần thưởng,0,0
+72,Hop ban to chuc truoc su kien,0,0
+73,Thiết kế móc khóa lưu niệm,1,0
+74,Liên hệ bảo vệ và vệ sinh sân khấu,0,0
+75,Viết bài PR sự kiện,1,0
+76,Vẽ minh họa linh vật,1,0
+77,Đặt suất ăn trưa cho khách,0,0
+78,Làm ảnh cover YouTube,1,0
+79,Làm phụ đề cho video,1,0
+80,Viết bài tổng kết đăng website,1,0
+81,Tuyển tình nguyện viên,0,0
+82,Đánh giá chất lượng buổi học,0,0
+83,Quay video khai mac,1,0
+84,Mua bảo hiểm sự kiện,0,0
+85,Chuẩn bị kit chào mừng cho học viên,0,1
+86,Dựng clip highlight,1,0
+87,Phân công trực quầy đăng ký,0,0
+88,Lên lịch đăng bài TikTok,1,0
+89,Sắp xếp bàn ghế hội trường,0,0
+90,Quyết toán sau sự kiện,0,0
+91,Thiết kế slide trình chiếu khai mạc,1,0
+92,Chuẩn bị địa điểm và thiết bị,0,0
+93,Soạn giáo trình tập huấn,0,0
+94,Thu phí tham dự,0,0
+95,Xin giấy phép tổ chức,0,0
+96,Lap danh sach tham du,0,0
+97,Hậu kỳ video phỏng vấn,1,0
+98,Vận hành âm thanh ánh sáng sân khấu,0,0
+99,Báo cáo tài chính sự kiện,0,1
+100,Chuẩn bị thiết bị livestream,1,1
+101,Ghi hình phát biểu của diễn giả,1,1
+102,Chuẩn bị hoa và bục phát biểu,0,0
+103,Phát thẻ tên cho người tham dự,0,1
+104,Làm content Instagram stories,0,0
+105,Mua văn phòng phẩm,0,0
+106,Viết caption đăng fanpage,1,0
+107,Chụp ảnh photobooth,1,0
+108,Dung clip tong ket,1,0
+109,Thiết kế infographic lịch trình,1,0
+110,Thiết kế tờ rơi giới thiệu chương trình,1,0
+111,Photocopy tài liệu phát cho học viên,0,0
+112,Tập dượt chương trình,0,1
+113,Dựng video hậu trường,1,0
+114,Gửi email nhắc lịch cho học viên,0,1
+115,Đặt phòng hội trường,0,0
+116,Đặt khách sạn cho diễn giả,0,0
+117,Lập kế hoạch phòng cháy,0,0
+118,Thiết kế avatar và ảnh bìa fanpage,1,0
+119,Kiểm kê tài sản sau sự kiện,0,0
+120,Mua nước uống cho người tham dự,0,0
+121,Check-in đón khách tại cổng,0,0
+122,Ghi hình toàn bộ buổi workshop,1,1
+123,Báo cáo tổng kết hình ảnh sự kiện,1,0
+124,Retouch ảnh chân dung,1,0
+125,Quay flycam toàn cảnh,1,0
+126,Tổng hợp video recap,1,1
+127,Quay phỏng vấn khách mời,1,0
+128,Thiết kế ấn phẩm truyền thông,1,0
+129,Livestream khai mạc trên Facebook,1,0
+130,In an tai lieu tap huan,0,0
+131,Mua nuoc uong cho khach,0,0
+132,Xin giấy phép quay phim tại trường,0,1
+133,Biên tập ảnh gửi nhà tài trợ,1,0
+134,Thiết kế giấy chứng nhận,1,1
+135,Kiểm tra vé mời,0,0
+136,Dọn dẹp sau sự kiện,0,0
+137,Chụp ảnh sự kiện,1,0
+138,Soạn nội dung giới thiệu và đăng mạng xã hội,1,0
+139,Thiết kế bảng chỉ dẫn lối đi,1,1
+140,Chuẩn bị bảng điểm danh,0,0
+141,Liên hệ diễn giả,0,0
+142,Làm GIF cổ vũ,1,0
+143,Thiết kế logo chương trình,1,0
+144,Làm nhạc nền cho video giới thiệu,1,0
+145,Lập kế hoạch an ninh,0,0
+146,Thiết kế thư mời điện tử,1,0
+147,In giấy chứng nhận,0,1
+148,Chuẩn bị nội dung đào tạo,0,1
+149,Chụp ảnh chân dung diễn giả,1,0
+150,Tập huấn tình nguyện viên,0,0
+151,Thiết kế hình nền Zoom,1,0
+152,Thiết kế bộ nhận diện sự kiện,1,0
+153,Quản lý đăng ký tham gia,0,0
+154,Ghi hình tiết mục văn nghệ,1,1
+155,Đặt phòng và ăn uống trong 2 ngày,0,0
+156,Viết thư cảm ơn,1,0
+157,Thiet ke frame photobooth,1,0
+158,Chỉnh sửa video recap,1,0
+159,Viết thư mời,1,0
+160,Chụp ảnh photobooth,1,0
+161,Viet bai giới thiệu,1,0

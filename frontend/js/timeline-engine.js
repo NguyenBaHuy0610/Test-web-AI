@@ -741,7 +741,7 @@
             });
 
             // Chuẩn hóa danh sách task mới
-            const newTasks = rawTasks.map((t, idx) => ({
+            let newTasks = rawTasks.map((t, idx) => ({
                 id: t.id || `N${idx + 1}`,
                 name: t.name || t.task_title || `Công việc ${idx + 1}`,
                 duration: Number(t.duration) || (t.duration?.endsWith?.("d") ? parseFloat(t.duration) * 24 : 4),
@@ -755,6 +755,23 @@
                 flags: [],
                 is_existing: false
             }));
+
+            // Lọc task không thuộc ban Multimedia (TaskFilter: TF-IDF + LR).
+            // Chỉ lọc task MỚI (task đã có trong DB giữ nguyên); bỏ task có
+            // P(Multimedia) < 0.1 và báo cho người dùng danh sách đã bỏ.
+            // Nếu bộ lọc chưa sẵn sàng (thiếu file model) thì giữ lại toàn bộ.
+            let filteredOut = [];
+            if (window.TaskFilter && typeof window.TaskFilter.filterTasks === "function") {
+                if (window.TaskFilter.isReady()) {
+                    const res = window.TaskFilter.filterTasks(newTasks);
+                    if (res.removed.length) {
+                        filteredOut = res.removed.map(r => ({ name: r.task.name, score: r.score }));
+                        newTasks = res.kept;
+                    }
+                } else {
+                    console.warn("[TimelineEngine] TaskFilter chưa sẵn sàng (thiếu file task-filter-model.js), bỏ qua bước lọc.");
+                }
+            }
 
             if (isAdd) {
                 newTasks.forEach(t => { if (existingById.has(String(t.id))) t.id = `${t.id}_new`; });
@@ -777,8 +794,17 @@
             }
             const tasks = isAdd ? [...existingTasks, ...newTasks] : newTasks;
             if (!tasks.length) {
-                return { ok: false, error: "Sự kiện này chưa có công việc nào để hiển thị." };
+                const names = filteredOut.map(f => `"${f.name}"`).join(", ");
+                return {
+                    ok: false,
+                    error: filteredOut.length
+                        ? `Đã lọc bỏ toàn bộ ${filteredOut.length} công việc vì không thuộc ban Multimedia (điểm < 0.1): ${names}. Không còn công việc nào để lập timeline.`
+                        : "Sự kiện này chưa có công việc nào để hiển thị."
+                };
             }
+            // Thêm task mà tất cả task mới đều bị lọc: chỉ còn task đã có -> hiển thị
+            // dạng xem (không có nút Lưu vì không có gì mới để lưu).
+            const allNewFiltered = Boolean(isAdd && rawTasks.length > 0 && newTasks.length === 0 && existing.length > 0);
 
             // 1. Kiểm tra vòng lặp
             const depCheck = this.checkDependency(tasks);
@@ -839,9 +865,12 @@
             sortedTasks.forEach((t, i) => { t.code = `T${i + 1}`; codeById[t.id] = t.code; });
             cpm.criticalPath.sort((x, y) => parseInt(codeById[x].slice(1), 10) - parseInt(codeById[y].slice(1), 10));
 
+            const filterWarnings = filteredOut.length
+                ? [`Đã lọc bỏ ${filteredOut.length} công việc không thuộc ban Multimedia (điểm < 0.1): ${filteredOut.map(f => `"${f.name}" (${Number(f.score).toFixed(2)})`).join(", ")}.`]
+                : [];
             return {
                 ok: true,
-                mode: isView ? "view" : (isAdd ? "add" : "full"),
+                mode: (isView || allNewFiltered) ? "view" : (isAdd ? "add" : "full"),
                 codeById,
                 window: { start: win.lo, end: win.hi },
                 existing: existing.map(x => ({ task_id: x.task_id, on_air_date: x.on_air_date })),
@@ -855,7 +884,8 @@
                 cpm,
                 members,
                 resource,
-                warnings: [...addWarnings, ...onAirProblems, ...resource.warnings]
+                filteredOut,
+                warnings: [...filterWarnings, ...addWarnings, ...onAirProblems, ...resource.warnings]
             };
         }
 

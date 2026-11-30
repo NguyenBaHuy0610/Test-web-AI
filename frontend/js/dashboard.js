@@ -363,6 +363,10 @@ function renderTimelinePlanCard(plan) {
         </tr>`;
     }).join("");
 
+    const filterNotice = (plan.filteredOut && plan.filteredOut.length)
+        ? `<div style="background:#fef9c3;border:1px solid #facc15;border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12.5px;color:#713f12;">⚠️ Đã lọc bỏ ${plan.filteredOut.length} công việc không thuộc ban Multimedia (điểm &lt; 0.1): ${plan.filteredOut.map(f => `<strong>${escapeHTML(f.name)}</strong> (${Number(f.score).toFixed(2)})`).join(", ")}.</div>`
+        : "";
+
     card.innerHTML = `
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
             <strong style="color: var(--primary-dark); font-size: 14px;">${plan.deletedSummary ? "🗑️ TIMELINE SAU KHI XÓA TASK:" : (isAddPlan ? "➕ TIMELINE SAU KHI THÊM TASK:" : (isViewPlan ? "📋 TIMELINE HIỆN TẠI:" : "📊 KẾ HOẠCH & TIMELINE:"))} ${escapeHTML(event.event_label || "Sự kiện mới")}</strong>
@@ -370,6 +374,7 @@ function renderTimelinePlanCard(plan) {
                 Tổng thời lượng tối thiểu: ${cpm.totalHours} giờ
             </span>
         </div>
+        ${filterNotice}
         <p style="font-size: 12px; color: #475569; margin: 0 0 8px;">
             📌 Đường găng (Critical Path): <strong style="color: #b91c1c;">${cpm.criticalPath.map(codeOf).join(" → ") || "Không có"}</strong>
         </p>
@@ -738,6 +743,10 @@ async function sendMessage(message) {
                     if (planResult.ok) {
                         detectedPlan = planResult;
                         state.pendingTimelinePlan = planResult;
+                        if (planResult.filteredOut && planResult.filteredOut.length) {
+                            const names = planResult.filteredOut.map(f => `"${f.name}" (${Number(f.score).toFixed(2)})`).join(", ");
+                            result.reply += `\n\n⚠️ Đã lọc bỏ ${planResult.filteredOut.length} công việc không thuộc ban Multimedia (điểm < 0.1): ${names}.`;
+                        }
                     } else {
                         console.warn("[TimelineEngine] Thuật toán báo lỗi:", planResult.error);
                         result.reply += `\n\n⚠️ Không dựng được bảng timeline: ${planResult.error}`;
