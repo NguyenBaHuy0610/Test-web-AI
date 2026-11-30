@@ -457,9 +457,29 @@ function renderTimelinePlanCard(plan) {
 
         try {
             const result = await window.TimelineEngine.savePlanToSupabase(plan);
+            const assignedCount = result.assigned_count ?? result.task_count;
+            const unassignedCount = result.unassigned_count ?? 0;
+            if (result.assignmentError) {
+                // Task đã lưu, phân công chưa lưu: báo rõ, KHÔNG hiện "thành công".
+                // Không cho bấm lưu lại ở đây vì lưu lại sẽ chèn trùng task.
+                saveBtn.style.background = "#f59e0b";
+                saveBtn.innerHTML = `<i data-lucide="alert-triangle" style="width: 14px; height: 14px;"></i> Đã lưu task, phân công lỗi`;
+                statusMsg.style.color = "#dc2626";
+                statusMsg.textContent = `Đã lưu ${result.task_count} công việc vào sự kiện ${result.event_id}, nhưng lưu phân công thất bại: ${result.assignmentError}. Bạn phân công tay trong Danh sách công việc nhé.`;
+                initializeIcons();
+
+                state.pendingTimelinePlan = null;
+
+                // Làm mới bộ chọn sự kiện trên Dashboard
+                if (typeof initializeEventSelector === "function") {
+                    window.GeminiService.eventsCache = null;
+                    await initializeEventSelector();
+                }
+                return;
+            }
             saveBtn.style.background = "#10b981";
             saveBtn.innerHTML = `<i data-lucide="check" style="width: 14px; height: 14px;"></i> Đã lưu thành công!`;
-            statusMsg.textContent = `Đã lưu vào sự kiện ${result.event_id} với ${result.task_count} công việc.`;
+            statusMsg.textContent = `Đã lưu vào sự kiện ${result.event_id} với ${result.task_count} công việc${unassignedCount ? ` (${unassignedCount} chưa có người phụ trách)` : ""}.`;
             initializeIcons();
 
             state.pendingTimelinePlan = null;
@@ -475,6 +495,8 @@ function renderTimelinePlanCard(plan) {
                 role: "assistant",
                 content: `🎉 **${plan.mode === "add" ? "Đã thêm công việc vào sự kiện" : "Đã lưu thành công sự kiện"}:** **${result.event_label}** (Mã: \`${result.event_id}\`) vào cơ sở dữ liệu Supabase!\n\n` +
                          `✅ **Số công việc đã lưu:** ${result.task_count} công việc\n` +
+                         `👥 **Đã phân công:** ${assignedCount}/${result.task_count} công việc` +
+                         (unassignedCount ? `\n⚠️ **Chưa có người phụ trách:** ${unassignedCount} công việc — bạn phân công tay trong [Danh sách công việc](task-list.html) nhé.` : "") + `\n` +
                          `📌 **Truy xuất dữ liệu:** Các công việc này hiện đã hiển thị đồng bộ trên [Danh sách công việc](task-list.html) và [Lịch & Deadline](task-calendar.html).\n` +
                          `🎯 Dashboard hiện đã tự động chuyển theo dõi sang sự kiện này.`
             };
@@ -919,6 +941,9 @@ async function sendMessage(message) {
                         if (planResult.filteredOut && planResult.filteredOut.length) {
                             const names = planResult.filteredOut.map(f => `"${f.name}" (${Number(f.score).toFixed(2)})`).join(", ");
                             result.reply += `\n\n⚠️ Đã lọc bỏ ${planResult.filteredOut.length} công việc không thuộc ban Multimedia (điểm < 0.1): ${names}.`;
+                        }
+                        if (planResult.membersLoadFailed) {
+                            result.reply += `\n\n⚠️ Không tải được danh sách thành viên nên chưa gán người phụ trách cho task nào. Bạn kiểm tra lại rồi nhắn "lập lại timeline" để gán lại nhé.`;
                         }
                     } else {
                         console.warn("[TimelineEngine] Thuật toán báo lỗi:", planResult.error);

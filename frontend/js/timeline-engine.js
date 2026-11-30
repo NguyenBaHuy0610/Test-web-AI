@@ -143,7 +143,11 @@
          */
         async fetchMembersWithRoles(client) {
             if (!client) client = window.supabaseClient;
-            if (!client) return [];
+            this.membersLoadError = null;
+            if (!client) {
+                this.membersLoadError = new Error("Chưa kết nối Supabase");
+                return [];
+            }
 
             try {
                 const [membersRes, rolesRes] = await Promise.all([
@@ -170,18 +174,14 @@
                     load: Number(m.n_tasks_assigned) || 0
                 }));
             } catch (err) {
-                console.warn("[TimelineEngine] Lỗi tải thành viên từ Supabase, dùng mẫu dự phòng:", err);
-                return [
-                    { id: "MEM_01", name: "Member 01", roles: ["editor"], load: 2 },
-                    { id: "MEM_02", name: "Member 02", roles: ["designer"], load: 10 },
-                    { id: "MEM_05", name: "Member 05", roles: ["designer", "photographer"], load: 4 },
-                    { id: "MEM_15", name: "Member 15", roles: ["editor", "technician"], load: 3 },
-                    { id: "MEM_22", name: "Member 22", roles: ["content_writer"], load: 5 },
-                    { id: "MEM_24", name: "Member 24", roles: ["technician"], load: 2 },
-                    { id: "MEM_29", name: "Member 29", roles: ["content_writer"], load: 4 },
-                    { id: "MEM_40", name: "Member 40", roles: ["designer"], load: 3 },
-                    { id: "MEM_41", name: "Member 41", roles: ["designer"], load: 6 }
-                ];
+                // KHÔNG dùng danh sách thành viên mẫu giả: ID MEM_01... không tồn
+                // tại trong bảng members nên lệnh chèn phân công sẽ lỗi khóa ngoại
+                // trong im lặng (task 202-209, xem ASSIGNMENTS-MISSING-20261130).
+                // Trả về rỗng để task hiện "Chưa có ứng viên phù hợp" và báo rõ
+                // cho user thay vì gán tên giả.
+                console.warn("[TimelineEngine] Lỗi tải thành viên từ Supabase, không gán người phụ trách:", err);
+                this.membersLoadError = err;
+                return [];
             }
         }
 
@@ -885,6 +885,9 @@
                 members,
                 resource,
                 filteredOut,
+                // Tải thành viên lỗi thì không gán được ai: dashboard báo rõ cho
+                // user thay vì để bảng timeline hiện tên giả / trống không rõ lý do.
+                membersLoadFailed: Boolean(this.membersLoadError),
                 warnings: [...filterWarnings, ...addWarnings, ...onAirProblems, ...resource.warnings]
             };
         }
@@ -1136,10 +1139,16 @@
                 throw new Error(`Lỗi khi lưu danh sách công việc vào Supabase: ${tasksError.message}`);
             }
 
+            // Lỗi chèn phân công KHÔNG được chỉ warn: trước đây nó khiến app báo
+            // "Đã lưu thành công!" trong khi phân công chưa vào Supabase (task
+            // 202-209). Trả về assignmentError để dashboard báo rõ; KHÔNG throw
+            // vì bấm lưu lại sẽ chèn trùng task (task_id sinh lại từ max(task_no)).
+            let assignmentError = null;
             if (assignmentInserts.length) {
                 const { error: assignError } = await client.from("task_assignments").insert(assignmentInserts);
                 if (assignError) {
-                    console.warn("[TimelineEngine] Lỗi lưu phân công vào Supabase:", assignError);
+                    console.error("[TimelineEngine] Lỗi lưu phân công vào Supabase:", assignError);
+                    assignmentError = assignError.message;
                 }
             }
 
@@ -1148,6 +1157,9 @@
                 event_id: targetEventId,
                 event_label: eventPayload.event_label,
                 task_count: tasks.length,
+                assigned_count: assignmentError ? 0 : assignmentInserts.length,
+                unassigned_count: tasks.length - (assignmentError ? 0 : assignmentInserts.length),
+                assignmentError,
                 tasks: taskInserts
             };
         }
