@@ -31,6 +31,14 @@ function jsonResponse(body: Record<string, unknown>, status = 200) {
     });
 }
 
+// So sánh chuỗi trong thời gian hằng số (không rò rỉ qua timing).
+function safeEqual(a: string, b: string): boolean {
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return diff === 0;
+}
+
 function emailWrapper(title: string, bodyContent: string): string {
     return `<!DOCTYPE html>
 <html lang="vi">
@@ -226,6 +234,15 @@ Deno.serve(async request => {
         return jsonResponse({ error: "Supabase service configuration missing." }, 500);
     }
 
+    // v2: Chỉ cron nội bộ được gọi — so sánh secret header với secret trong Deno.env.
+    // verify_jwt=true chỉ chặn được người không có JWT; anon key là public nên vẫn cần lớp này.
+    // KHÔNG hardcode secret trong code.
+    const cronSecret = Deno.env.get("CRON_SECRET") ?? "";
+    const provided = request.headers.get("X-Cron-Secret") ?? "";
+    if (!cronSecret || !safeEqual(provided, cronSecret)) {
+        return jsonResponse({ error: "Unauthorized." }, 401);
+    }
+
     let body: Record<string, unknown> = {};
     try {
         body = await request.json();
@@ -233,10 +250,12 @@ Deno.serve(async request => {
         // empty body is acceptable for automated triggers
     }
 
-    const forceAll = Boolean(body.force_all);
-    const targetWorkspaceId = body.target_workspace_id ? String(body.target_workspace_id) : null;
+    // v2: Sau khi qua cổng này, bỏ hoàn toàn force_all / target_workspace_id / simulate
+    // khỏi body: cron luôn chạy với force_all=false, simulate=false.
+    const forceAll = false;
+    const targetWorkspaceId: string | null = null;
     const activeProvider = brevoApiKey ? "brevo" : (resendApiKey ? "resend" : "simulation");
-    const forceSimulate = Boolean(body.simulate) || activeProvider === "simulation";
+    const forceSimulate = activeProvider === "simulation";
 
     const adminClient = createClient(supabaseUrl, serviceKey, {
         auth: { autoRefreshToken: false, persistSession: false }

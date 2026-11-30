@@ -6,8 +6,8 @@
  * - Bình luận thường (không @): Chỉ thông báo qua App (bảng notifications), không gửi email.
  *   + Gốc: Báo người phụ trách chính (primary) + tất cả Trưởng ban (Leader).
  *   + Trả lời (reply): Báo chủ sở hữu của bình luận được trả lời.
- * - 2A: Khi có @mention: Báo qua CẢ App + Email Brevo tức thì.
- * - 3A: Lọc trùng người nhận (1 in-app, 1 email).
+ * - 2A: Khi có @mention: Chỉ báo qua App, KHÔNG gửi email (quyết định 29/11/2026).
+ * - 3A: Lọc trùng người nhận (1 thông báo in-app).
  * - 4A: Không thông báo cho chính người viết bình luận.
  * - 5A: Sắp xếp theo trình tự thời gian (cũ nhất ở trên, mới nhất ở dưới).
  * - 5C: Thụt lề tối đa 3 cấp; từ cấp 4 trở đi giữ nguyên lề cấp 3 và tự động gắn tag @TênNgườiĐượcTrảLời.
@@ -743,19 +743,6 @@
 
                 if (error) throw error;
 
-                // Nếu có email cần gửi qua Brevo (Rule 2A)
-                if (data?.emails_to_send && data.emails_to_send.length > 0) {
-                    client.functions.invoke("send-comment-notification", {
-                        body: {
-                            recipients: data.emails_to_send
-                        }
-                    }).then(res => {
-                        console.log("Đã gửi email thông báo mention qua Brevo:", res.data);
-                    }).catch(err => {
-                        console.warn("Lỗi gửi email mention:", err);
-                    });
-                }
-
                 // Xóa input và reload
                 if (mainInput) mainInput.value = "";
                 activeMentionsList = [];
@@ -816,19 +803,6 @@
                     });
 
                     if (error) throw error;
-
-                    // Nếu có email cần gửi qua Brevo
-                    if (data?.emails_to_send && data.emails_to_send.length > 0) {
-                        client.functions.invoke("send-comment-notification", {
-                            body: {
-                                recipients: data.emails_to_send
-                            }
-                        }).then(res => {
-                            console.log("Đã gửi email phản hồi mention qua Brevo:", res.data);
-                        }).catch(err => {
-                            console.warn("Lỗi gửi email mention:", err);
-                        });
-                    }
 
                     replyingToComment = null;
                     activeMentionsList = [];

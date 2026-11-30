@@ -345,50 +345,10 @@
     dom.remindSelectedTeamTasks.disabled = true;
     setDeadlineFeedback("Đang gửi nhắc nhở...");
     try {
-      const selectedTasks = state.tasks.filter(task =>
-        selectedIds.includes(String(task.task_id))
-      );
-      const authorName = state.memberNames.get(String(state.memberId)) ||
-        state.currentUser?.user_metadata?.full_name ||
-        state.currentUser?.email ||
-        "Trưởng nhóm";
-      const recipientsByTaskAndEmail = new Map();
-      let missingEmailCount = 0;
-
-      selectedTasks.forEach(task => {
-        const title = task.task_title || task.submission_label || task.task_id;
-        const memberIds = [...new Set(task.assignments
-          .map(assignment => String(assignment.member_id || ""))
-          .filter(Boolean))];
-        memberIds.forEach(memberId => {
-          const email = String(state.memberEmails.get(memberId) || "").trim();
-          if (!email) {
-            missingEmailCount++;
-            return;
-          }
-          const key = `${task.task_id}:${email.toLowerCase()}`;
-          if (recipientsByTaskAndEmail.has(key)) return;
-          recipientsByTaskAndEmail.set(key, {
-            email,
-            name: state.memberNames.get(memberId) || email,
-            author_name: authorName,
-            task_title: title,
-            content: `Trưởng nhóm ${authorName} nhắc bạn: công việc sắp đến hạn vào ${deadline(task)}.`,
-            task_id: String(task.task_id)
-          });
-        });
-      });
-
-      const recipients = [...recipientsByTaskAndEmail.values()];
-      if (!recipients.length) {
-        if (missingEmailCount) {
-          throw new Error("Các thành viên được giao chưa có email trong hồ sơ.");
-        }
-        throw new Error("Các task đã chọn chưa có thành viên được phân công.");
-      }
-
+      // v2: server tự tra người nhận từ DB theo task_ids — frontend không dựng
+      // recipients nữa (không tin email từ client). Chỉ Leader mới được gọi.
       const { data, error } = await state.db.functions.invoke("send-comment-notification", {
-        body: { recipients }
+        body: { task_ids: selectedIds }
       });
       if (error) {
         let message = error.message || "Không thể gọi dịch vụ gửi nhắc.";
@@ -413,13 +373,11 @@
         state.selectedDeadlineTaskIds.clear();
         renderTeamDeadlines();
       }
+      // v2: frontend không còn biết số người nhận — mẫu số lấy từ server trả về.
       const resultMessage = failedCount
-        ? `Đã gửi ${sentCount}/${recipients.length} email nhắc task; ${failedCount} email gửi thất bại.`
+        ? `Đã gửi ${sentCount}/${sentCount + failedCount} email nhắc task; ${failedCount} email gửi thất bại.`
         : `Đã gửi ${sentCount} email nhắc task đến thành viên được giao.`;
-      const skippedMessage = missingEmailCount
-        ? ` Bỏ qua ${missingEmailCount} thành viên chưa có email.`
-        : "";
-      setDeadlineFeedback(`${resultMessage}${skippedMessage}`, failedCount > 0);
+      setDeadlineFeedback(resultMessage, failedCount > 0);
     } catch (error) {
       console.error("[task-list] Không thể gửi nhắc task:", error);
       setDeadlineFeedback(`Không thể gửi nhắc task: ${error.message || "Lỗi không xác định."}`, true);
