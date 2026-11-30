@@ -1006,6 +1006,11 @@ input {
     padding: 14px;
     margin: 10px 0;
     box-shadow: 0 2px 5px rgba(0, 0, 0, 0.03);
+    /* FIX bể giao diện: thẻ nằm trong .message-bubble (white-space: pre-wrap),
+       nên các dòng trắng/xuống dòng trong template innerHTML bị giữ lại thành
+       dòng trống, và khoảng trắng trong <table display:block> phình thành hàng
+       trống. Trả white-space về normal cho toàn bộ thẻ. */
+    white-space: normal;
 }
 
 .timeline-table {
