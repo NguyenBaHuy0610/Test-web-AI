@@ -305,6 +305,34 @@
                     </label>
                 </div>
                 <label class="event-modal-field">
+                    <span>Ngày on-air <small style="font-weight: 400; color: #64748b;">(không bắt buộc — để trống AI sẽ tự tính theo thuật toán)</small></span>
+                    <div class="event-date-input">
+                        <input
+                            id="newEventOnAirDate"
+                            name="eventOnAirDate"
+                            type="text"
+                            inputmode="numeric"
+                            autocomplete="off"
+                            maxlength="10"
+                            placeholder="dd/mm/yyyy"
+                            aria-label="Ngày on-air, nhập dd/mm/yyyy hoặc chọn trên lịch"
+                        >
+                        <button
+                            class="event-date-picker-button"
+                            type="button"
+                            data-date-picker-for="newEventOnAirDate"
+                            aria-label="Chọn ngày on-air"
+                        ><i data-lucide="calendar-days"></i></button>
+                        <input
+                            class="event-native-date-picker"
+                            id="newEventOnAirDatePicker"
+                            type="date"
+                            tabindex="-1"
+                            aria-hidden="true"
+                        >
+                    </div>
+                </label>
+                <label class="event-modal-field">
                     <span>Mô tả sự kiện</span>
                     <textarea
                         id="newEventDescription"

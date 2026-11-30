@@ -257,13 +257,16 @@
         /**
          * Tính toán Deadline và On-Air (ngược từ event_start)
          */
-        computeDeadlinesAndOnAir(tasks, planStart, eventStart, eventEnd, win) {
+        computeDeadlinesAndOnAir(tasks, planStart, eventStart, eventEnd, win, liveAnchorMs) {
             const PS = new Date(planStart).getTime();
             const EE0 = eventEnd ? new Date(eventEnd).getTime() : new Date(eventStart).getTime();
             // Khung bắt buộc: từ ngày bắt đầu sự kiện đến ngày kết thúc sự kiện
             const { lo: WLO, hi: WHI } = win || buildWindow(new Date(eventStart).getTime(), EE0);
             const ES = clampMs(new Date(eventStart).getTime(), WLO, WHI);
             const EE = clampMs(EE0, WLO, WHI);
+            // Mốc on-air cho task live: ngày on-air chính của sự kiện (người dùng nhập khi tạo
+            // sự kiện); không có thì lấy event_start như trước. Ép vào trong khung kế hoạch.
+            const LIVE = liveAnchorMs ? clampMs(liveAnchorMs, WLO, WHI) : ES;
             const byId = new Map(tasks.map(t => [t.id, t]));
             const childrenMap = new Map();
             tasks.forEach(t => childrenMap.set(t.id, []));
@@ -281,7 +284,7 @@
             const afterEvent = new Set();
             const liveEnd = new Map();            // id việc live -> thời điểm kết thúc (ms)
             tasks.forEach(t => {
-                if (t.start === "event" || t.is_live) liveEnd.set(t.id, (t.is_existing && t.on_air ? new Date(t.on_air).getTime() : ES) + (Number(t.duration) || 1) * 3600000);
+                if (t.start === "event" || t.is_live) liveEnd.set(t.id, (t.is_existing && t.on_air ? new Date(t.on_air).getTime() : LIVE) + (Number(t.duration) || 1) * 3600000);
             });
             const latestLiveEnd = new Map();      // id -> mốc việc live muộn nhất mà nó phụ thuộc
             topoOrder.forEach(id => {
@@ -298,13 +301,13 @@
                 }
             });
 
-            // 1. Việc live (start == 'event') gán on_air = eventStart
+            // 1. Việc live (start == 'event') gán on_air = ngày on-air chính của sự kiện (LIVE)
             tasks.forEach(t => {
                 t.flags = t.flags || [];
                 if (t.is_existing) return;      // task đã có: giữ nguyên on-air / deadline trong DB
                 if (t.start === "event" || t.is_live) {
                     t.is_live = true;
-                    t.on_air = new Date(ES);
+                    t.on_air = new Date(LIVE);
                     t.deadline = null;
                     t.feedback_due = null;
                     if (!t.flags.includes("LIVE")) t.flags.push("LIVE");
@@ -787,7 +790,14 @@
             }
 
             // 2. Tính On-Air & Deadlines
-            this.computeDeadlinesAndOnAir(tasks, planStart, eventStart, eventEnd, win);
+            // Ngày on-air chính của sự kiện (người dùng nhập khi tạo sự kiện, dạng YYYY-MM-DD):
+            // task live (chụp hình...) neo theo ngày này lúc 09:00; không có thì lấy event_start.
+            let liveAnchorMs = null;
+            if (eventData.event_on_air_date) {
+                const anchor = parseVN(`${eventData.event_on_air_date} 09:00:00`);
+                if (anchor && !isNaN(anchor)) liveAnchorMs = anchor.getTime();
+            }
+            this.computeDeadlinesAndOnAir(tasks, planStart, eventStart, eventEnd, win, liveAnchorMs);
             const onAirProblems = this.checkOnAirConsistency(tasks);
 
             // Hạn feedback của task đã có (DB không lưu cột này nên tính lại)
@@ -852,6 +862,80 @@
         /**
          * Lưu toàn bộ kế hoạch vào cơ sở dữ liệu Supabase
          */
+        /**
+         * Xóa task theo chế độ "delete" của AI (mode:"delete", delete:[mã T...]).
+         * Mã T là mã AI nhìn thấy trong danh sách (xếp theo on-air rồi task_no), giống
+         * hệt cách đánh mã trong planTimeline. Xóa mềm bằng is_cancelled = true.
+         * Nếu delete_dependents = true thì xóa luôn các task phụ thuộc (lan truyền);
+         * nếu false thì chỉ xóa task được chọn, các task phụ thuộc được giữ lại và
+         * hệ thống tự bỏ liên kết phụ thuộc khi tính lại timeline.
+         * Trả về { deletedCodes, dependentsDeletedCodes, remaining }.
+         */
+        async deleteTasksFromSupabase(eventData) {
+            const client = window.supabaseClient;
+            if (!client) {
+                throw new Error("Không tìm thấy kết nối Supabase. Vui lòng kiểm tra lại cấu hình.");
+            }
+            if (!eventData.event_id) throw new Error("Thiếu mã sự kiện để xóa task.");
+            const codes = (eventData.delete || []).map(c => String(c).trim().toUpperCase()).filter(Boolean);
+            if (!codes.length) throw new Error("AI chưa chỉ rõ mã task cần xóa.");
+            const deleteDependents = eventData.delete_dependents === true;
+
+            const { data: exData, error: exErr } = await client
+                .from("tasks")
+                .select("task_id, task_no, task_title, on_air_at, on_air_date, package_deadline_at, description")
+                .eq("event_id", eventData.event_id)
+                .neq("is_cancelled", true);
+            if (exErr) throw exErr;
+            const existing = exData || [];
+
+            // Cùng cách đánh mã T1..Tn như planTimeline: xếp theo on-air rồi task_no.
+            const onAirOf = x => (x.on_air_at ? new Date(x.on_air_at).getTime() : Infinity);
+            const existingSorted = [...existing].sort((x, y) =>
+                onAirOf(x) === onAirOf(y) ? (x.task_no || 0) - (y.task_no || 0) : (onAirOf(x) < onAirOf(y) ? -1 : 1));
+            const codeById = new Map(existingSorted.map((x, i) => [`T${i + 1}`, String(x.task_id)]));
+            const idByCode = new Map(existingSorted.map((x, i) => [String(x.task_id), `T${i + 1}`]));
+            const targets = codes.map(c => codeById.get(c)).filter(Boolean);
+            if (!targets.length) throw new Error(`Không tìm thấy task cần xóa (mã ${codes.join(", ")} không khớp với timeline hiện tại).`);
+
+            // Phụ thuộc được lưu trong mô tả dạng "Phụ thuộc: T012, T015." (mã hệ thống trong DB).
+            const depsOf = x => {
+                const depText = ((x.description || "").match(/Phụ thuộc:\s*([^.]*)\./) || [])[1] || "";
+                return depText.split(",").map(v => v.trim()).filter(Boolean);
+            };
+            const toDelete = new Set(targets.map(id => String(id)));
+            if (deleteDependents) {
+                // Lan truyền: task phụ thuộc vào task đã xóa cũng bị xóa theo.
+                let grew = true;
+                while (grew) {
+                    grew = false;
+                    existing.forEach(x => {
+                        if (!toDelete.has(String(x.task_id)) && depsOf(x).some(d => toDelete.has(d))) {
+                            toDelete.add(String(x.task_id));
+                            grew = true;
+                        }
+                    });
+                }
+            }
+            const deletedIds = [...toDelete];
+            const { error: updErr } = await client
+                .from("tasks")
+                .update({ is_cancelled: true })
+                .in("task_id", deletedIds);
+            if (updErr) throw updErr;
+
+            const deletedCodes = targets.map(id => idByCode.get(String(id))).filter(Boolean);
+            const dependentsDeletedCodes = deletedIds
+                .filter(id => !targets.includes(id))
+                .map(id => idByCode.get(String(id)))
+                .filter(Boolean);
+            return {
+                deletedCodes,
+                dependentsDeletedCodes,
+                remaining: existing.length - deletedIds.length
+            };
+        }
+
         async savePlanToSupabase(plan) {
             const client = window.supabaseClient;
             if (!client) {

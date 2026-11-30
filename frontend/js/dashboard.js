@@ -26,6 +26,8 @@ const DOM = {
     newEventStartDatePicker: document.getElementById("newEventStartDatePicker"),
     newEventEndDate: document.getElementById("newEventEndDate"),
     newEventEndDatePicker: document.getElementById("newEventEndDatePicker"),
+    newEventOnAirDate: document.getElementById("newEventOnAirDate"),
+    newEventOnAirDatePicker: document.getElementById("newEventOnAirDatePicker"),
     newEventDescription: document.getElementById("newEventDescription"),
     newEventAttachment: document.getElementById("newEventAttachment"),
     newEventAttachmentName: document.getElementById("newEventAttachmentName"),
@@ -258,6 +260,12 @@ async function openConversation(id) {
 
             if (linkedEvent) {
                 state.activeEvent = linkedEvent;
+                // Ngày on-air: lấy từ danh sách sự kiện (có cột on_air_date nếu migration đã chạy).
+                try {
+                    const cached = (await window.GeminiService?.getEventsList?.()) || [];
+                    const found = cached.find(item => item.event_id === linkedEvent.event_id);
+                    if (found?.on_air_date) state.activeEvent.on_air_date = found.on_air_date;
+                } catch { /* bỏ qua, ngày on-air không bắt buộc */ }
                 window.GeminiService?.setActiveEventId(linkedEvent.event_id);
                 if (DOM.noEventCard) DOM.noEventCard.style.display = "none";
                 if (DOM.activeEventSelect) {
@@ -357,7 +365,7 @@ function renderTimelinePlanCard(plan) {
 
     card.innerHTML = `
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
-            <strong style="color: var(--primary-dark); font-size: 14px;">${isAddPlan ? "➕ TIMELINE SAU KHI THÊM TASK:" : (isViewPlan ? "📋 TIMELINE HIỆN TẠI:" : "📊 KẾ HOẠCH & TIMELINE:")} ${escapeHTML(event.event_label || "Sự kiện mới")}</strong>
+            <strong style="color: var(--primary-dark); font-size: 14px;">${plan.deletedSummary ? "🗑️ TIMELINE SAU KHI XÓA TASK:" : (isAddPlan ? "➕ TIMELINE SAU KHI THÊM TASK:" : (isViewPlan ? "📋 TIMELINE HIỆN TẠI:" : "📊 KẾ HOẠCH & TIMELINE:"))} ${escapeHTML(event.event_label || "Sự kiện mới")}</strong>
             <span style="font-size: 11.5px; color: #475569; background: #e0e7ff; padding: 2px 8px; border-radius: 4px; font-weight: 600;">
                 Tổng thời lượng tối thiểu: ${cpm.totalHours} giờ
             </span>
@@ -703,8 +711,28 @@ async function sendMessage(message) {
                         parsed.window_start = state.activeEvent.first_on_air_date;
                         parsed.window_end = state.activeEvent.last_on_air_date;
                     }
+                    // Ngày on-air chính (người dùng nhập khi tạo sự kiện, không bắt buộc):
+                    // engine neo task live (chụp hình...) theo ngày này; không có thì lấy event_start.
+                    if (state.activeEvent?.on_air_date) parsed.event_on_air_date = state.activeEvent.on_air_date;
                 }
-                if ((parsed.tasks && parsed.tasks.length >= 1) || parsed.mode === "view") {
+                if (parsed.mode === "delete") {
+                    // Xóa task: xóa mềm (is_cancelled) trong DB rồi tính lại bảng timeline còn lại.
+                    try {
+                        const del = await window.TimelineEngine.deleteTasksFromSupabase(parsed);
+                        const viewParsed = { ...parsed, mode: "view", tasks: [] };
+                        const viewPlan = await window.TimelineEngine.planTimeline(viewParsed, []);
+                        if (viewPlan.ok) {
+                            viewPlan.deletedSummary = del;
+                            detectedPlan = viewPlan;
+                            state.pendingTimelinePlan = viewPlan;
+                        } else {
+                            result.reply += `\n\n✅ Đã xóa ${del.deletedCodes.join(", ")}${del.dependentsDeletedCodes.length ? ` (kèm các task phụ thuộc: ${del.dependentsDeletedCodes.join(", ")})` : ""}. Sự kiện hiện không còn công việc nào.`;
+                        }
+                    } catch (err) {
+                        console.warn("[TimelineEngine] Lỗi xóa task:", err);
+                        result.reply += `\n\n⚠️ Không xóa được task: ${err.message}`;
+                    }
+                } else if ((parsed.tasks && parsed.tasks.length >= 1) || parsed.mode === "view") {
                     parsed.tasks = parsed.tasks || [];
                     const planResult = await window.TimelineEngine.planTimeline(parsed, parsed.tasks);
                     if (planResult.ok) {
@@ -887,7 +915,7 @@ function openCreateEventModal() {
 
 function resetCreateEventForm() {
     DOM.createEventForm?.reset();
-    [DOM.newEventStartDate, DOM.newEventEndDate].forEach(input => {
+    [DOM.newEventStartDate, DOM.newEventEndDate, DOM.newEventOnAirDate].forEach(input => {
         if (!input) return;
         delete input.dataset.autoDateMask;
         delete input.dataset.autoDateMaskValue;
@@ -909,7 +937,8 @@ function closeCreateEventModal() {
 function initializeCreateEventModal() {
     [
         [DOM.newEventStartDate, DOM.newEventStartDatePicker],
-        [DOM.newEventEndDate, DOM.newEventEndDatePicker]
+        [DOM.newEventEndDate, DOM.newEventEndDatePicker],
+        [DOM.newEventOnAirDate, DOM.newEventOnAirDatePicker]
     ].forEach(([textInput, datePicker]) => {
         if (!textInput || !datePicker) return;
 
@@ -1000,6 +1029,29 @@ function initializeCreateEventModal() {
         if (startDate && endDate && startDate > endDate) {
             DOM.createEventFeedback.textContent = "Ngày bắt đầu không thể sau ngày kết thúc.";
             DOM.createEventFeedback.classList.add("is-error");
+            return;
+        }
+        // Ngày on-air (không bắt buộc): nếu nhập thì phải nằm trong khoảng ngày sự kiện.
+        const onAirDateInput = DOM.newEventOnAirDate.value.trim();
+        const parsedOnAirDate = parseEventDate(onAirDateInput);
+        const onAirDate = parsedOnAirDate || null;
+        if (onAirDateInput && !parsedOnAirDate) {
+            DOM.createEventFeedback.textContent =
+                "Ngày on-air không hợp lệ. Hãy nhập ngày/tháng/năm, ví dụ 1/2/2026.";
+            DOM.createEventFeedback.classList.add("is-error");
+            DOM.newEventOnAirDate.focus();
+            return;
+        }
+        if (onAirDate && startDate && onAirDate < startDate) {
+            DOM.createEventFeedback.textContent = "Ngày on-air không thể trước ngày bắt đầu sự kiện.";
+            DOM.createEventFeedback.classList.add("is-error");
+            DOM.newEventOnAirDate.focus();
+            return;
+        }
+        if (onAirDate && endDate && onAirDate > endDate) {
+            DOM.createEventFeedback.textContent = "Ngày on-air không thể sau ngày kết thúc sự kiện.";
+            DOM.createEventFeedback.classList.add("is-error");
+            DOM.newEventOnAirDate.focus();
             return;
         }
         if (attachmentFile) {
@@ -1107,6 +1159,21 @@ function initializeCreateEventModal() {
             }
 
             window.GeminiService.eventsCache = null;
+            // Ngày on-air (không bắt buộc): lưu vào cột on_air_date nếu migration đã chạy;
+            // nếu cột chưa có thì bỏ qua im lặng, ngày vẫn giữ trong phiên làm việc này
+            // và task live (chụp hình...) vẫn neo đúng ngày đó khi tạo timeline.
+            createdEvent.on_air_date = onAirDate;
+            if (onAirDate) {
+                try {
+                    const { error: onAirErr } = await client
+                        .from("events")
+                        .update({ on_air_date: onAirDate })
+                        .eq("event_id", eventId);
+                    if (onAirErr) console.warn("[Dashboard] Chưa lưu được ngày on-air (cột on_air_date có thể chưa có):", onAirErr.message);
+                } catch (persistErr) {
+                    console.warn("[Dashboard] Chưa lưu được ngày on-air:", persistErr);
+                }
+            }
             window.GeminiService.setActiveEventId(createdEvent.event_id);
             state.activeEvent = createdEvent;
             state.conversationId = null;
@@ -1114,7 +1181,7 @@ function initializeCreateEventModal() {
             DOM.chatMessages.innerHTML = `
                 <div class="assistant-intro">
                     <span>Trợ lý AI</span>
-                    <p>Đã tạo sự kiện <strong>${escapeHTML(createdEvent.event_label)}</strong>. Hãy cho AI biết thời gian và các công việc cần thực hiện để lập timeline.</p>
+                    <p>Đã tạo sự kiện <strong>${escapeHTML(createdEvent.event_label)}</strong>. Hãy nhắn "lập timeline" để AI liệt kê 3 gói (Tiêu chuẩn / Nâng cao / VIP) cho bạn chọn, rồi AI sẽ tạo timeline theo gói bạn chọn.</p>
                 </div>
             `;
 
