@@ -150,23 +150,30 @@
             }
 
             try {
-                // Chỉ lấy thành viên thuộc workspace hiện tại (có dòng trong
-                // team_members): policy RLS của task_assignments yêu cầu
-                // member_workspace(member_id) = my_workspace_id(), nên gán
-                // người ngoài workspace sẽ làm cả lệnh lưu phân công lỗi
-                // (sự kiện EVT_6fdb951fd3, 11 task).
-                const [membersRes, rolesRes, teamRes] = await Promise.all([
-                    client.from("members").select("member_id, member_label, n_tasks_assigned, is_active").eq("is_active", true),
+                // Chỉ lấy thành viên thuộc workspace hiện tại: policy RLS của
+                // task_assignments yêu cầu member_workspace(member_id) =
+                // my_workspace_id(), mà member_workspace() đọc
+                // members.workspace_id (không đọc team_members). Workspace
+                // hiện tại lấy từ dòng team_members của chính tài khoản
+                // đang đăng nhập. Gán người ngoài workspace sẽ làm cả lệnh
+                // lưu phân công lỗi (sự kiện EVT_6fdb951fd3, 11 task).
+                const [membersRes, rolesRes, teamRes, userRes] = await Promise.all([
+                    client.from("members").select("member_id, member_label, n_tasks_assigned, is_active, workspace_id").eq("is_active", true),
                     client.from("member_roles").select("member_id, role, in_roster"),
-                    client.from("team_members").select("member_id")
+                    client.from("team_members").select("user_id, workspace_id"),
+                    client.auth.getUser()
                 ]);
 
                 if (membersRes.error) throw membersRes.error;
                 if (rolesRes.error) throw rolesRes.error;
                 if (teamRes.error) throw teamRes.error;
+                if (userRes.error) throw userRes.error;
 
-                const inWorkspace = new Set((teamRes.data || []).map(r => String(r.member_id)));
-                const members = (membersRes.data || []).filter(m => inWorkspace.has(String(m.member_id)));
+                const myUid = userRes.data && userRes.data.user ? String(userRes.data.user.id) : null;
+                const myTeamRow = (teamRes.data || []).find(r => String(r.user_id) === myUid);
+                const myWorkspace = myTeamRow ? String(myTeamRow.workspace_id) : null;
+                if (!myWorkspace) throw new Error("Không xác định được workspace hiện tại");
+                const members = (membersRes.data || []).filter(m => String(m.workspace_id) === myWorkspace);
                 const rolesData = rolesRes.data || [];
 
                 const roleMap = new Map();
