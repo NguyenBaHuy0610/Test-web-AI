@@ -494,6 +494,140 @@ function renderTimelinePlanCard(plan) {
     return card;
 }
 
+/* =========================================
+   TIMELINE_DATA: NHẬN DIỆN KHỐI JSON CỦA AI
+   AI đôi khi không dùng đúng fence ```timeline_data (dùng ```json, ``` trần,
+   JSON trần, hoặc trả lời bị cắt giữa chừng làm mất ``` đóng) — regex cũ chỉ
+   nhận đúng 1 dạng nên không tạo bảng mà hiện nguyên JSON ra chat. Các hàm
+   dưới đây nhận diện mọi dạng đó và đảm bảo JSON không bao giờ hiện nguyên
+   văn cho người dùng.
+========================================= */
+
+function isTimelineDataObject(value) {
+    return value && typeof value === "object" && !Array.isArray(value) &&
+        (typeof value.mode === "string" || Array.isArray(value.tasks));
+}
+
+function tryParseTimelineJson(text) {
+    const trimmed = String(text || "").trim();
+    if (!trimmed.startsWith("{")) return null;
+    try {
+        const parsed = JSON.parse(trimmed);
+        return isTimelineDataObject(parsed) ? parsed : null;
+    } catch {
+        return null;
+    }
+}
+
+// Nội dung có giống JSON timeline không (dùng khi JSON.parse lỗi, vd bị cắt).
+function looksLikeTimelineJson(text) {
+    const trimmed = String(text || "").trim();
+    return trimmed.startsWith("{") &&
+        (trimmed.includes('"mode"') || trimmed.includes('"tasks"'));
+}
+
+// Tìm khối JSON cân bằng bắt đầu từ vị trí "{" (tôn trọng chuỗi "..." và \").
+// Trả về { end, raw } hoặc null nếu không đóng ngoặc.
+function findBalancedJson(text, start) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < text.length; i++) {
+        const ch = text[i];
+        if (inString) {
+            if (escaped) escaped = false;
+            else if (ch === "\\") escaped = true;
+            else if (ch === '"') inString = false;
+        } else if (ch === '"') {
+            inString = true;
+        } else if (ch === "{") {
+            depth++;
+        } else if (ch === "}") {
+            depth--;
+            if (depth === 0) return { end: i + 1, raw: text.slice(start, i + 1) };
+        }
+    }
+    return null;
+}
+
+// Tìm khối dữ liệu timeline trong câu trả lời của AI, chấp nhận nhiều dạng.
+// Trả về { parsed } khi đọc được, { parsed: null, truncated: true } khi tìm
+// thấy khối JSON timeline nhưng không đọc được (vd bị cắt giữa chừng),
+// hoặc null khi không có khối nào.
+function extractTimelineData(reply) {
+    const text = String(reply || "");
+    if (!text.includes("{")) return null;
+
+    // 1. Khối code fence: ```timeline_data | ```json | ``` (trần), kể cả chưa đóng.
+    const fencePattern = /```\s*(?:timeline_data|json)?\s*([\s\S]*?)(?:```|$)/g;
+    let match;
+    while ((match = fencePattern.exec(text)) !== null) {
+        const inner = (match[1] || "").trim();
+        if (!inner) continue;
+        const parsed = tryParseTimelineJson(inner);
+        if (parsed) return { parsed };
+        if (looksLikeTimelineJson(inner)) return { parsed: null, truncated: true };
+    }
+
+    // 2. JSON trần: khối {...} cân bằng trong văn bản.
+    let from = 0;
+    while (true) {
+        const start = text.indexOf("{", from);
+        if (start < 0) break;
+        const found = findBalancedJson(text, start);
+        if (found) {
+            const parsed = tryParseTimelineJson(found.raw);
+            if (parsed) return { parsed };
+            from = found.end;
+        } else {
+            // Mở ngoặc nhưng không đóng: có thể là JSON bị cắt giữa chừng.
+            if (looksLikeTimelineJson(text.slice(start))) return { parsed: null, truncated: true };
+            break;
+        }
+    }
+    return null;
+}
+
+// Bỏ mọi khối JSON timeline khỏi văn bản hiển thị (mọi dạng fence, JSON trần,
+// và cả JSON bị cắt) để người dùng không bao giờ thấy JSON nguyên văn.
+function stripTimelineDataBlocks(text) {
+    let out = String(text || "");
+    if (!out.includes("{")) return out;
+
+    // 1. Khối fence chứa JSON timeline (kể cả chưa đóng).
+    out = out.replace(/```\s*(?:timeline_data|json)?\s*\{[\s\S]*?(?:```|$)/g, (block) => {
+        const inner = block.replace(/^```\s*(?:timeline_data|json)?\s*/, "").replace(/```\s*$/, "");
+        return (tryParseTimelineJson(inner) || looksLikeTimelineJson(inner)) ? "" : block;
+    });
+
+    // 2. JSON timeline trần (khối {...} cân bằng) hoặc JSON bị cắt ở cuối.
+    let cleaned = "";
+    let from = 0;
+    while (true) {
+        const start = out.indexOf("{", from);
+        if (start < 0) { cleaned += out.slice(from); break; }
+        const found = findBalancedJson(out, start);
+        if (found) {
+            if (tryParseTimelineJson(found.raw)) {
+                cleaned += out.slice(from, start);
+                from = found.end;
+            } else {
+                cleaned += out.slice(from, found.end);
+                from = found.end;
+            }
+        } else {
+            // Không đóng ngoặc: bỏ phần còn lại nếu giống JSON timeline bị cắt.
+            if (looksLikeTimelineJson(out.slice(start))) {
+                cleaned += out.slice(from, start);
+            } else {
+                cleaned += out.slice(from);
+            }
+            break;
+        }
+    }
+    return cleaned.trim();
+}
+
 function renderMessage(message) {
     const row = document.createElement("div");
     row.className = `message-row ${message.role}`;
@@ -509,7 +643,8 @@ function renderMessage(message) {
         bubble.className = "message-bubble";
 
         // Tách bỏ khối timeline_data khỏi văn bản hiển thị nếu có
-        let cleanContent = (message.content || "").replace(/```timeline_data\s*[\s\S]*?\s*```/g, "").trim();
+        // (mọi dạng fence/JSON trần/JSON bị cắt — xem stripTimelineDataBlocks).
+        let cleanContent = stripTimelineDataBlocks(message.content || "");
         bubble.innerHTML = formatMessage(cleanContent);
 
         // Nếu tin nhắn có chứa dữ liệu kế hoạch timeline, đính kèm thẻ Timeline Preview
@@ -740,11 +875,12 @@ async function sendMessage(message) {
         }
 
         // Kiểm tra xem phản hồi có chứa khối dữ liệu timeline_data không
+        // (chấp nhận nhiều dạng fence/JSON trần/JSON bị cắt — xem extractTimelineData).
         let detectedPlan = null;
-        const timelineMatch = result.reply.match(/```timeline_data\s*([\s\S]*?)\s*```/);
-        if (timelineMatch && window.TimelineEngine) {
+        const extracted = extractTimelineData(result.reply);
+        if (extracted && extracted.parsed && window.TimelineEngine) {
             try {
-                const parsed = JSON.parse(timelineMatch[1]);
+                const parsed = extracted.parsed;
                 if (state.activeEvent?.event_id) {
                     parsed.event_id = state.activeEvent.event_id;
                     if (!parsed.event_label) parsed.event_label = state.activeEvent.event_label;
@@ -792,6 +928,10 @@ async function sendMessage(message) {
             } catch (err) {
                 console.warn("[TimelineEngine] Lỗi phân tích timeline_data:", err);
             }
+        } else if (extracted && extracted.truncated) {
+            // AI trả về JSON timeline nhưng bị cắt giữa chừng (hết maxTokens)
+            // nên không đọc được: không hiện JSON ra chat, chỉ báo nhắn lại.
+            result.reply += `\n\n⚠️ Câu trả lời vừa rồi bị cắt giữa chừng nên mình chưa tạo được bảng timeline. Bạn nhắn "lập lại timeline" giúp mình nhé.`;
         }
 
         // Nhận phản hồi AI

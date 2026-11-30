@@ -387,7 +387,7 @@ async function handleTimelineChat({ authHeader, body, env }) {
       // Tin nhắn có hình ảnh: Groq (model văn bản) không đọc được ảnh,
       // dùng thẳng Gemini có hỗ trợ vision.
       try {
-        reply = await callGemini(messages, system, env, { preferred: env.GEMINI_MODEL, temperature: 0.1, maxTokens: 3000, images });
+        reply = await callGemini(messages, system, env, { preferred: env.GEMINI_MODEL, temperature: 0.1, maxTokens: 6000, images });
         provider = "gemini";
       } catch (geminiError) {
         console.error("[Timeline] Gemini (ảnh) lỗi:", geminiError.message);
@@ -395,11 +395,11 @@ async function handleTimelineChat({ authHeader, body, env }) {
       }
     } else {
       try {
-        reply = await callGroq(messages, system, env, { backupKey: env.GROQ_API_KEY_BACKUP });
+        reply = await callGroq(messages, system, env, { backupKey: env.GROQ_API_KEY_BACKUP, maxTokens: 6000 });
       } catch (groqError) {
         console.error("[Timeline] Groq lỗi:", groqError.message);
         try {
-          reply = await callGemini(messages, system, env, { preferred: env.GEMINI_MODEL, temperature: 0.1, maxTokens: 3000 });
+          reply = await callGemini(messages, system, env, { preferred: env.GEMINI_MODEL, temperature: 0.1, maxTokens: 6000 });
           provider = "gemini";
         } catch (geminiError) {
           console.error("[Timeline] Gemini dự phòng lỗi:", geminiError.message);
