@@ -2818,3 +2818,38 @@ button.summary-card {
     border-color: #4F5FC8 !important;
     color: #fff !important;
 }
+
+/* Sửa trong panel chi tiết: nút bút chì cạnh Tên / Deadline / Người phụ trách. */
+.detail-edit-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    margin-left: 8px;
+    padding: 0;
+    border: 1px solid #D5DAF5;
+    border-radius: 8px;
+    background: #fff;
+    color: #4F5FC8;
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+.detail-edit-btn:hover {
+    background: #EEF2FF;
+    border-color: #AEB8F0;
+}
+
+.detail-edit-btn svg {
+    width: 15px;
+    height: 15px;
+}
+
+.detail-task-title .detail-edit-btn {
+    transform: translateY(-2px);
+}
+
+.detail-editor-input {
+    min-width: 0;
+}

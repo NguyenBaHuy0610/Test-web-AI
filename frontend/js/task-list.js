@@ -173,10 +173,24 @@
     if (!task.on_air_at || !task.package_deadline_at) return false;
     return new Date(task.on_air_at).getTime() === new Date(task.package_deadline_at).getTime();
   }
-  function editableColumnsFor(task) {
-    if (state.isTeamLeader) return ["name", "assignee", "deadline", "status"];
-    const mine = (task.assignments || []).some(a => String(a.member_id) === String(state.memberId));
+  function editableColumnsFor(task, who = { isLeader: state.isTeamLeader, memberId: state.memberId }) {
+    if (who.isLeader) return ["name", "assignee", "deadline", "status"];
+    const mine = (task.assignments || []).some(a => String(a.member_id) === String(who.memberId));
     return mine ? ["status"] : [];
+  }
+
+  // --- Sửa trong panel chi tiết (bấm nút bút chì) ---
+  // Cùng 4 cột như sửa trên bảng, nhưng Trạng thái đã có nút
+  // "Cập nhật trạng thái" riêng nên panel chỉ sửa Tên / Deadline /
+  // Người phụ trách. Task live không sửa riêng deadline; task chưa có
+  // phân công thì không sửa người phụ trách.
+  function detailEditableFields(task, who = { isLeader: state.isTeamLeader, memberId: state.memberId }) {
+    const cols = editableColumnsFor(task, who);
+    const fields = [];
+    if (cols.includes("name")) fields.push("name");
+    if (cols.includes("deadline") && !isLiveTask(task)) fields.push("deadline");
+    if (cols.includes("assignee") && (task.assignments || []).length) fields.push("assignee");
+    return fields;
   }
 
   function dependencyReferences(description = "") {
@@ -748,6 +762,10 @@
       }).join("")}</ul>`
       : '<p class="attachment-empty">Công việc chưa có phân công.</p>';
     const products = renderTaskProducts(task.attachments);
+    const editableFields = detailEditableFields(task);
+    const editBtn = (field, label) => editableFields.includes(field)
+      ? `<button type="button" class="detail-edit-btn" data-detail-edit="${field}" title="${label}" aria-label="${label}"><i data-lucide="pencil"></i></button>`
+      : "";
     text(dom.detailTitle, "Chi tiết công việc");
 
     dom.detail.innerHTML = `
@@ -755,7 +773,7 @@
         <i data-lucide="arrow-left"></i><span>Quay lại công việc trước</span>
       </button>
       <section class="detail-section">
-        <h2 class="detail-task-title">${esc(task.task_title || task.submission_label || task.task_id)}</h2>
+        <h2 class="detail-task-title">${esc(task.task_title || task.submission_label || task.task_id)}${editBtn("name", "Đổi tên công việc")}</h2>
         <div class="task-status-priority">${statusHTML(taskStatus(task))}${overdueDays(task) ? `<span class="overdue-badge detail-overdue-badge">Trễ hạn · ${overdueDays(task)} ngày</span>` : ""}</div>
       </section>
       <section class="detail-section">
@@ -767,7 +785,7 @@
         ${dependenciesHTML}
       </section>
       <section class="detail-section">
-        <h3>Người phụ trách và liên hệ</h3>
+        <h3>Người phụ trách và liên hệ${editBtn("assignee", "Đổi người phụ trách")}</h3>
         ${assignmentsHTML}
       </section>
       <section class="detail-section">
@@ -782,7 +800,7 @@
         <div class="meta-item"><span>Loại công việc</span><strong>${esc(task.task_type || "—")}</strong></div>
         <div class="meta-item"><span>Vai trò</span><strong>${roles.length ? roles.map(esc).join(", ") : "—"}</strong></div>
         <div class="meta-item"><span>Người thực hiện</span><strong>${members.length ? members.map(id => esc(memberLabel(id))).join(", ") : "Chưa phân công"}${backups.length ? ` (Dự phòng: ${backups.map(id => esc(memberLabel(id))).join(", ")})` : ""}</strong></div>
-        <div class="meta-item"><span>Deadline</span><strong>${esc(deadline(task))}</strong></div>
+        <div class="meta-item" data-detail-field="deadline"><span>Deadline</span><strong>${esc(deadline(task))}</strong>${editBtn("deadline", "Đổi deadline")}</div>
         <div class="meta-item"><span>Ngày lên sóng</span><strong>${esc(onAir(task))}</strong></div>
         <div class="meta-item"><span>Đăng trên trang chính</span><strong>${task.posted_on_main_page == null ? "Chưa rõ" : task.posted_on_main_page ? "Có" : "Không"}</strong></div>
         <div class="meta-item"><span>Phương thức đăng</span><strong>${esc(task.post_method || "—")}</strong></div>
@@ -1158,6 +1176,158 @@
     }
   }
 
+  // --- Sửa trong panel chi tiết (nút bút chì) ---
+  // Hủy = vẽ lại panel từ dữ liệu cũ; lưu xong = tải lại dữ liệu rồi
+  // vẽ lại panel từ dữ liệu mới.
+  let activeDetailEditor = null;
+  async function refreshDetailAfterSave(taskId) {
+    await loadData();
+    const fresh = state.tasks.find(t => String(t.task_id) === String(taskId));
+    if (fresh) { state.selected = fresh; renderDetail(fresh); }
+  }
+  function startDetailEdit(field, task) {
+    if (activeDetailEditor) return;
+    if (!detailEditableFields(task).includes(field)) return;
+    let settled = false;
+    const cancel = () => { if (settled) return; settled = true; activeDetailEditor = null; renderDetail(task); };
+    const fail = message => { alert(message); cancel(); };
+    const done = async () => {
+      if (settled) return;
+      settled = true; activeDetailEditor = null;
+      try { await refreshDetailAfterSave(task.task_id); }
+      catch (error) { alert(`Đã lưu nhưng không tải lại được chi tiết: ${error.message || "Lỗi không xác định."}`); renderDetail(task); }
+    };
+    activeDetailEditor = { field, finish: cancel };
+
+    if (field === "name") {
+      const titleEl = dom.detail.querySelector(".detail-task-title");
+      if (!titleEl) { cancel(); return; }
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "cell-editor-input detail-editor-input";
+      input.value = task.task_title || "";
+      input.setAttribute("aria-label", "Tên công việc");
+      titleEl.replaceChildren(input);
+      input.focus();
+      input.select();
+      const commit = async () => {
+        if (settled) return;
+        const value = input.value.trim();
+        if (!value) { alert("Tên công việc không được để trống."); input.focus(); return; }
+        if (value === (task.task_title || "")) { cancel(); return; }
+        input.disabled = true;
+        const { error } = await state.db.from("tasks").update({ task_title: value }).eq("task_id", task.task_id);
+        if (error) { fail(`Không lưu được tên công việc: ${error.message}`); return; }
+        await done();
+      };
+      input.addEventListener("keydown", event => {
+        if (event.key === "Enter") commit();
+        else if (event.key === "Escape") cancel();
+      });
+      input.addEventListener("blur", () => { if (!settled) commit(); });
+      return;
+    }
+
+    if (field === "deadline") {
+      const wrap = dom.detail.querySelector('[data-detail-field="deadline"] strong');
+      if (!wrap) { cancel(); return; }
+      const input = document.createElement("input");
+      input.type = "datetime-local";
+      input.className = "cell-editor-input detail-editor-input";
+      input.value = taskDeadlineInputValue(task);
+      input.setAttribute("aria-label", "Deadline gói");
+      wrap.replaceChildren(input);
+      input.focus();
+      const commit = async () => {
+        if (settled) return;
+        if (!input.value) { alert("Chọn ngày giờ deadline."); input.focus(); return; }
+        const [date, time] = input.value.split("T");
+        const iso = vnDateTimeToISO(date, time);
+        if (!iso) { alert("Ngày giờ deadline chưa đúng."); input.focus(); return; }
+        if (task.package_deadline_date === date && (task.package_deadline_time || "22:00") === time) { cancel(); return; }
+        input.disabled = true;
+        const { error } = await state.db.from("tasks").update({
+          package_deadline_date: date, package_deadline_time: time, package_deadline_at: iso
+        }).eq("task_id", task.task_id);
+        if (error) { fail(`Không lưu được deadline: ${error.message}`); return; }
+        await done();
+      };
+      input.addEventListener("keydown", event => {
+        if (event.key === "Enter") commit();
+        else if (event.key === "Escape") cancel();
+      });
+      input.addEventListener("blur", () => { if (!settled) commit(); });
+      return;
+    }
+
+    if (field === "assignee") {
+      const list = dom.detail.querySelector(".assignee-contact-list");
+      if (!list) { cancel(); return; }
+      const assignments = task.assignments || [];
+      const wrap = document.createElement("div");
+      wrap.className = "cell-editor-assignees";
+      const selects = assignments.map(a => {
+        const row = document.createElement("div");
+        row.className = "cell-editor-row";
+        const label = document.createElement("span");
+        label.textContent = `${a.role || "Thành viên"}:`;
+        const select = document.createElement("select");
+        select.className = "cell-editor-input";
+        const empty = document.createElement("option");
+        empty.value = "";
+        empty.textContent = "Chưa phân công";
+        select.append(empty);
+        membersForRole(a.role).forEach(m => {
+          const option = document.createElement("option");
+          option.value = m.id;
+          option.textContent = m.label;
+          select.append(option);
+        });
+        select.value = a.member_id ? String(a.member_id) : "";
+        row.append(label, select);
+        wrap.append(row);
+        return { assignment: a, select };
+      });
+      const actions = document.createElement("div");
+      actions.className = "cell-editor-actions";
+      const okButton = document.createElement("button");
+      okButton.type = "button";
+      okButton.className = "cell-editor-ok";
+      okButton.textContent = "Lưu";
+      const cancelButton = document.createElement("button");
+      cancelButton.type = "button";
+      cancelButton.textContent = "Hủy";
+      okButton.addEventListener("click", async () => {
+        if (settled) return;
+        okButton.disabled = true;
+        cancelButton.disabled = true;
+        try {
+          for (const { assignment, select } of selects) {
+            const nextId = select.value || null;
+            const prevId = assignment.member_id ? String(assignment.member_id) : null;
+            if (nextId === prevId) continue;
+            const patch = { member_id: nextId };
+            if (nextId && assignment.backup_member_id && String(assignment.backup_member_id) === nextId) {
+              patch.backup_member_id = null; // tránh chính = dự phòng
+            }
+            const { error } = await state.db.from("task_assignments").update(patch)
+              .eq("task_id", task.task_id).eq("role", assignment.role);
+            if (error) throw error;
+          }
+        } catch (error) {
+          fail(`Không lưu được người phụ trách: ${error.message || "Lỗi không xác định."}`);
+          return;
+        }
+        await done();
+      });
+      cancelButton.addEventListener("click", () => cancel());
+      actions.append(okButton, cancelButton);
+      wrap.append(actions);
+      list.replaceChildren(wrap);
+      selects[0]?.select.focus();
+    }
+  }
+
   function bind() {
     let searchTimer;
     dom.search?.addEventListener("input", () => {
@@ -1275,6 +1445,11 @@
     });
     dom.remindSelectedTeamTasks?.addEventListener("click", remindSelectedTasks);
     dom.detail?.addEventListener("click", event => {
+      const editButton = event.target.closest("[data-detail-edit]");
+      if (editButton && state.selected) {
+        startDetailEdit(editButton.dataset.detailEdit, state.selected);
+        return;
+      }
       if (event.target.closest("[data-back-task]")) {
         goBackToPreviousTask();
         return;
@@ -1365,6 +1540,7 @@
     document.addEventListener("DOMContentLoaded", init);
   } else init();
 
-  // Hook cho smoke test (drive-fixed/test-inline-edit.js).
+  // Hook cho smoke test (drive-fixed/test-inline-edit.js, test-detail-modal-edit.js).
   window.TaskListInlineEdit = { vnDateTimeToISO, isoToDatetimeLocalValue, isLiveTask };
+  window.TaskListDetailEdit = { detailEditableFields, editableColumnsFor, startDetailEdit };
 })();
