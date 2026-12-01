@@ -1765,3 +1765,80 @@
     .tutorial-dialog-header { padding: 16px; }
     .tutorial-status { padding: 10px 16px; }
 }
+
+/* Đổi tên lịch sử chat Dashboard: mục "Đổi tên" trong menu chuột phải. */
+.chat-history-context-rename {
+    width: 100%;
+    min-height: 34px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #1F2937;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.chat-history-context-rename:hover,
+.chat-history-context-rename:focus-visible {
+    outline: none;
+    background: #EEF2FF;
+}
+
+.chat-history-context-rename svg {
+    width: 15px;
+    height: 15px;
+    flex: 0 0 15px;
+}
+
+.chat-history-rename-input {
+    flex: 1;
+    min-width: 0;
+    padding: 3px 6px;
+    border: 1px solid #4F5FC8;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 12px;
+    background: #fff;
+}
+
+/* Đổi tên lịch sử chat ACE: nút bút chì cạnh nút xóa trong danh sách. */
+.ace-chatbot-history-rename {
+    display: grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid #E1E5F0;
+    border-radius: 8px;
+    background: #fff;
+    color: #475569;
+    cursor: pointer;
+}
+
+.ace-chatbot-history-rename:hover {
+    border-color: #AEB8F0;
+    background: #EEF2FF;
+    color: #4F5FC8;
+}
+
+.ace-chatbot-history-rename svg {
+    width: 15px;
+    height: 15px;
+}
+
+.ace-chatbot-history-rename-input {
+    flex: 1;
+    min-width: 0;
+    padding: 3px 6px;
+    border: 1px solid #4F5FC8;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 13px;
+    background: #fff;
+}

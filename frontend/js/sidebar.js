@@ -601,7 +601,7 @@ window.renderChatHistory = function (conversations) {
             closeContextMenu();
             contextMenu.hidden = false;
             const menuWidth = 190;
-            const menuHeight = 42;
+            const menuHeight = 80;
             contextMenu.style.left = `${Math.max(8, Math.min(event.clientX, window.innerWidth - menuWidth - 8))}px`;
             contextMenu.style.top = `${Math.max(8, Math.min(event.clientY, window.innerHeight - menuHeight - 8))}px`;
         });
@@ -610,6 +610,23 @@ window.renderChatHistory = function (conversations) {
         contextMenu.className = "chat-history-context-menu";
         contextMenu.hidden = true;
         contextMenu.setAttribute("role", "menu");
+        const renameButton = document.createElement("button");
+        renameButton.className = "chat-history-context-rename";
+        renameButton.type = "button";
+        renameButton.setAttribute("role", "menuitem");
+        renameButton.title = "Đổi tên cuộc trò chuyện";
+        renameButton.setAttribute("aria-label", `Đổi tên cuộc trò chuyện: ${conversation.title}`);
+        const renameIcon = document.createElement("i");
+        renameIcon.setAttribute("data-lucide", "pencil");
+        const renameLabel = document.createElement("span");
+        renameLabel.textContent = "Đổi tên";
+        renameButton.append(renameIcon, renameLabel);
+        renameButton.addEventListener("click", event => {
+            event.preventDefault();
+            event.stopPropagation();
+            closeContextMenu();
+            startDashboardRename(item, title, conversation);
+        });
         const deleteButton = document.createElement("button");
         deleteButton.className = "chat-history-context-delete";
         deleteButton.type = "button";
@@ -643,13 +660,68 @@ window.renderChatHistory = function (conversations) {
             }
         });
 
-        contextMenu.appendChild(deleteButton);
+        contextMenu.append(renameButton, deleteButton);
         row.append(item, contextMenu);
         list.appendChild(row);
     });
 
     if (window.lucide) window.lucide.createIcons();
 };
+
+// Đổi tên 1 cuộc chat Dashboard ngay trong danh sách: bấm "Đổi tên" ở
+// menu chuột phải -> tiêu đề thành ô nhập, Enter/lưu hoặc bấm ra ngoài
+// thì lưu, Esc hủy.
+function startDashboardRename(item, titleEl, conversation) {
+    if (item.querySelector("input")) return;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "chat-history-rename-input";
+    input.value = conversation.title;
+    input.maxLength = 100;
+    input.setAttribute("aria-label", "Tên mới của cuộc trò chuyện");
+    titleEl.replaceWith(input);
+    input.focus();
+    input.select();
+    let settled = false;
+    const cancel = () => {
+        if (settled) return;
+        settled = true;
+        input.replaceWith(titleEl);
+    };
+    const commit = async () => {
+        if (settled) return;
+        const value = input.value.trim();
+        if (!value) {
+            window.alert("Tên cuộc trò chuyện không được để trống.");
+            input.focus();
+            return;
+        }
+        if (value === conversation.title) { cancel(); return; }
+        settled = true;
+        input.disabled = true;
+        try {
+            const userId = window.appUser?.id;
+            if (!userId) throw new Error("Không xác định được tài khoản đang đăng nhập.");
+            await window.AIConversationStore.rename(userId, conversation.id, value);
+            conversation.title = value;
+            titleEl.textContent = value;
+            item.title = value;
+            item.setAttribute("aria-label", value);
+            input.replaceWith(titleEl);
+        } catch (error) {
+            console.error("Không thể đổi tên cuộc trò chuyện:", error);
+            window.alert(`Không thể đổi tên: ${error.message || "Lỗi Supabase."}`);
+            input.replaceWith(titleEl);
+        }
+    };
+    input.addEventListener("click", event => event.stopPropagation());
+    input.addEventListener("keydown", event => {
+        event.stopPropagation();
+        if (event.key === "Enter") commit();
+        else if (event.key === "Escape") cancel();
+    });
+    input.addEventListener("blur", () => { if (!settled) commit(); });
+}
 
 function initializeChatHistoryToggle(container) {
     const toggle = container.querySelector("#chatHistoryToggle");
@@ -792,6 +864,25 @@ window.AIConversationStore = {
         if (error) throw error;
     },
 
+    // Đổi tên: chỉ đổi title, KHÔNG đụng updated_at để thứ tự
+    // danh sách (xếp theo updated_at) không bị xáo.
+    async rename(userId, conversationId, title) {
+        const client = window.supabaseClient;
+        if (!client?.from || !userId || !conversationId) {
+            throw new Error("Không thể xác định cuộc trò chuyện cần đổi tên.");
+        }
+        const clean = String(title || "").trim().slice(0, 100);
+        if (!clean) throw new Error("Tên cuộc trò chuyện không được để trống.");
+
+        const { error } = await client
+            .from("ai_conversations")
+            .update({ title: clean })
+            .eq("user_id", userId)
+            .eq("id", conversationId);
+        if (error) throw error;
+        return clean;
+    },
+
     // Dashboard-only: ai_conversations không còn chứa cuộc ACE (ace_*)
     // nữa, ACE đã chuyển sang user_widget_state.conversations.
     async removeAll(userId) {
@@ -908,6 +999,22 @@ window.AceWidgetStore = {
         }
         const all = await this.list(userId);
         await this._saveAll(userId, all.filter(item => item.id !== conversationId));
+    },
+
+    // Đổi tên: chỉ đổi title, KHÔNG đụng updatedAt để thứ tự
+    // danh sách không bị xáo.
+    async rename(userId, conversationId, title) {
+        if (!userId || !conversationId) {
+            throw new Error("Không thể xác định cuộc trò chuyện ACE cần đổi tên.");
+        }
+        const clean = String(title || "").trim().slice(0, 100);
+        if (!clean) throw new Error("Tên cuộc trò chuyện không được để trống.");
+        const all = await this.list(userId);
+        const found = all.find(item => item.id === conversationId);
+        if (!found) throw new Error("Không tìm thấy cuộc trò chuyện ACE.");
+        found.title = clean;
+        await this._saveAll(userId, all);
+        return clean;
     },
 
     async removeAll(userId) {
@@ -1055,6 +1162,69 @@ async function initializeAceChatbot(container, user) {
                 setStatus("");
             });
 
+            const renameButton = document.createElement("button");
+            renameButton.type = "button";
+            renameButton.className = "ace-chatbot-history-rename";
+            renameButton.title = "Đổi tên cuộc trò chuyện";
+            renameButton.setAttribute("aria-label", `Đổi tên cuộc trò chuyện: ${conversation.title}`);
+            const renameIcon = document.createElement("i");
+            renameIcon.setAttribute("data-lucide", "pencil");
+            renameButton.appendChild(renameIcon);
+            renameButton.addEventListener("click", () => {
+                if (isSending) return;
+                if (title.parentElement.querySelector("input")) return;
+                const input = document.createElement("input");
+                input.type = "text";
+                input.className = "ace-chatbot-history-rename-input";
+                input.value = conversation.title;
+                input.maxLength = 100;
+                input.setAttribute("aria-label", "Tên mới của cuộc trò chuyện");
+                title.replaceWith(input);
+                input.focus();
+                input.select();
+                let settled = false;
+                const cancel = () => {
+                    if (settled) return;
+                    settled = true;
+                    input.replaceWith(title);
+                };
+                const commit = async () => {
+                    if (settled) return;
+                    const value = input.value.trim();
+                    if (!value) {
+                        setStatus("Tên cuộc trò chuyện không được để trống.");
+                        input.focus();
+                        return;
+                    }
+                    if (value === conversation.title) { cancel(); return; }
+                    settled = true;
+                    input.disabled = true;
+                    try {
+                        await window.AceWidgetStore.rename(user.id, conversation.id, value);
+                        conversation.title = value;
+                        title.textContent = value;
+                        renameButton.setAttribute("aria-label", `Đổi tên cuộc trò chuyện: ${value}`);
+                        try {
+                            localStorage.setItem(storageKey, JSON.stringify(conversations));
+                        } catch (error) {
+                            console.error("Không thể lưu lịch sử trò chuyện ACE:", error);
+                        }
+                        input.replaceWith(title);
+                    } catch (error) {
+                        console.error("Không thể đổi tên cuộc trò chuyện ACE:", error);
+                        setStatus(`Không thể đổi tên: ${error.message || "Lỗi Supabase."}`);
+                        input.replaceWith(title);
+                    }
+                };
+                input.addEventListener("click", event => event.stopPropagation());
+                input.addEventListener("keydown", event => {
+                    event.stopPropagation();
+                    if (event.key === "Enter") commit();
+                    else if (event.key === "Escape") cancel();
+                });
+                input.addEventListener("blur", () => { if (!settled) commit(); });
+            });
+
             const deleteButton = document.createElement("button");
             deleteButton.type = "button";
             deleteButton.className = "ace-chatbot-history-delete";
@@ -1085,7 +1255,7 @@ async function initializeAceChatbot(container, user) {
                 }
             });
 
-            row.append(openButton, deleteButton);
+            row.append(openButton, renameButton, deleteButton);
             historyList.appendChild(row);
         });
         window.lucide?.createIcons();
