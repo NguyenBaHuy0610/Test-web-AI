@@ -1155,6 +1155,7 @@ async function initializeAceChatbot(container, user) {
         setStatus("");
         syncComposer();
         input.focus();
+        refreshAceSuggestions();
     };
     const setOpen = isOpen => {
         panel.hidden = !isOpen;
@@ -1173,6 +1174,256 @@ async function initializeAceChatbot(container, user) {
         messages.appendChild(message);
         messages.scrollTo({ top: messages.scrollHeight, behavior: "smooth" });
     };
+
+    // Gợi ý động: task sắp tới (3 ngày) của từng người trong sự kiện active.
+    // Lỗi hoặc không có task thì giữ nguyên 4 chip tĩnh trong sidebar.html.
+    const vnDateString = offsetDays => {
+        const d = new Date(Date.now() + 7 * 3600 * 1000 + offsetDays * 86400000);
+        return d.toISOString().slice(0, 10);
+    };
+    const formatShortDate = iso => {
+        const parts = String(iso || "").split("-");
+        return parts.length === 3 ? `${parts[2]}/${parts[1]}` : iso;
+    };
+    async function refreshAceSuggestions() {
+        const box = messages.querySelector(".ace-chatbot-suggestions");
+        if (!box || box.hidden || !user?.memberId || !window.supabaseClient) return;
+        try {
+            const db = window.supabaseClient;
+            const { data: events, error: eventError } = await db.from("events")
+                .select("event_id,event_label").eq("status", "active").eq("is_completed", false).limit(1);
+            if (eventError || !events?.length) return;
+            const { data: tasks, error: taskError } = await db.from("tasks")
+                .select("task_id,task_no,task_title,package_deadline_date,post_done,status")
+                .eq("event_id", events[0].event_id)
+                .or("is_cancelled.is.null,is_cancelled.eq.false")
+                .lte("package_deadline_date", vnDateString(3))
+                .order("package_deadline_date", { ascending: true });
+            if (taskError || !tasks?.length) return;
+            const upcoming = tasks.filter(t => !(t.post_done || t.status === "completed"));
+            if (!upcoming.length) return;
+            const ids = upcoming.map(t => t.task_id);
+            const { data: assigns } = await db.from("task_assignments")
+                .select("task_id,member_id,assignment_state").in("task_id", ids);
+            const byTask = new Map();
+            (assigns || []).filter(a => a.assignment_state === "assigned" && a.member_id)
+                .forEach(a => {
+                    if (!byTask.has(a.task_id)) byTask.set(a.task_id, []);
+                    byTask.get(a.task_id).push(String(a.member_id));
+                });
+            const isLeader = user.role === "Trưởng nhóm";
+            const mine = upcoming.filter(t => (byTask.get(t.task_id) || []).includes(String(user.memberId)));
+            const chips = [];
+            mine.slice(0, 4).forEach(t => {
+                const deadline = t.package_deadline_date ? `hạn ${formatShortDate(t.package_deadline_date)}` : "chưa có hạn";
+                chips.push({ label: `${t.task_title} — ${deadline}`, prompt: `Task "${t.task_title}" ${deadline}, tiến độ thế nào? Phụ thuộc task nào?` });
+            });
+            if (isLeader) {
+                const others = upcoming.filter(t => !(byTask.get(t.task_id) || []).includes(String(user.memberId)));
+                if (others.length) chips.push({ label: `Cả nhóm: ${others.length} task sắp tới hạn`, prompt: "Liệt kê các công việc của cả nhóm hạn trong 3 ngày tới kèm người phụ trách và phụ thuộc." });
+            }
+            if (!chips.length) {
+                chips.push({ label: "Task 3 ngày tới của tôi", prompt: "Liệt kê các công việc của tôi hạn trong 3 ngày tới kèm phụ thuộc." });
+            }
+            box.replaceChildren(...chips.map(chip => {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.dataset.prompt = chip.prompt;
+                button.textContent = chip.label;
+                return button;
+            }));
+        } catch (error) {
+            console.error("Không thể tải gợi ý ACE:", error);
+        }
+    }
+
+    // ACE Actions: thẻ xác nhận + thực hiện thao tác (chỉ sau khi user bấm Đồng ý).
+    const ACE_STATUS_LABELS = { not_started: "Chưa bắt đầu", in_progress: "Đang thực hiện", pending_review: "Chờ duyệt", completed: "Hoàn thành", cancelled: "Đã hủy" };
+    async function aceTaskTitle(taskId) {
+        if (!taskId) return "";
+        try {
+            const { data } = await window.supabaseClient.from("tasks").select("task_title").eq("task_id", taskId).limit(1);
+            return data?.[0]?.task_title || taskId;
+        } catch { return taskId; }
+    }
+    async function aceMemberLabel(memberId) {
+        if (!memberId) return "";
+        try {
+            const { data } = await window.supabaseClient.from("members").select("member_label").eq("member_id", memberId).limit(1);
+            return data?.[0]?.member_label || memberId;
+        } catch { return memberId; }
+    }
+    function describeAceAction(action, title) {
+        switch (action.type) {
+            case "update_progress": {
+                const parts = [`Đổi tiến độ "${title}"`];
+                if (action.status) parts.push(`sang "${ACE_STATUS_LABELS[action.status] || action.status}"`);
+                if (action.progress != null) parts.push(`đạt ${action.progress}%`);
+                return `${parts.join(" ")}?`;
+            }
+            case "update_status":
+                return `Đổi trạng thái "${title}" sang "${ACE_STATUS_LABELS[action.status] || action.status}"?`;
+            case "complete_task":
+                return `Đánh dấu hoàn thành "${title}"?`;
+            case "create_task": {
+                const bits = [`Tạo công việc mới "${action.title}"`];
+                if (action.deadline_date) bits.push(`hạn ${formatShortDate(action.deadline_date)}${action.deadline_time ? ` ${action.deadline_time}` : ""}`);
+                return `${bits.join(", ")}?`;
+            }
+            case "update_deadline":
+                return `Đổi deadline "${title}" sang ${action.deadline_date}${action.deadline_time ? ` ${action.deadline_time}` : ""}?`;
+            case "reassign_task":
+                return `Đổi người phụ trách "${title}"?`;
+            case "delete_task":
+                return `Xóa (ẩn) công việc "${title}"?`;
+            default:
+                return "Thực hiện thao tác này?";
+        }
+    }
+    async function executeAceAction(action) {
+        const db = window.supabaseClient;
+        if (!db) throw new Error("Chưa kết nối được Supabase.");
+        const isLeader = user.role === "Trưởng nhóm";
+        const taskId = action.task_id;
+        const fail = (error, fallback) => { throw new Error(error?.message || fallback); };
+        switch (action.type) {
+            case "update_progress":
+            case "update_status": {
+                if (action.status) {
+                    if (isLeader) {
+                        const { error } = await db.from("tasks").update({ status: action.status }).eq("task_id", taskId);
+                        if (error) fail(error, "Không cập nhật được trạng thái công việc.");
+                        const { error: assignError } = await db.from("task_assignments")
+                            .update({ assignment_state: action.status, is_done: action.status === "completed" }).eq("task_id", taskId);
+                        if (assignError) console.error("[ACE] Không đồng bộ được phân công:", assignError);
+                    } else {
+                        const { data, error } = await db.from("task_assignments")
+                            .update({ assignment_state: action.status, is_done: action.status === "completed" })
+                            .eq("task_id", taskId).eq("member_id", user.memberId).select("task_id");
+                        if (error) fail(error, "Không cập nhật được trạng thái công việc.");
+                        if (!data?.length) throw new Error("Không có phân công nào được cập nhật. Kiểm tra quyền truy cập.");
+                    }
+                }
+                if (action.progress != null) {
+                    const { error } = await db.from("tasks").update({ progress: action.progress }).eq("task_id", taskId);
+                    if (error) fail(error, "Không cập nhật được % tiến độ.");
+                }
+                return `tiến độ "${await aceTaskTitle(taskId)}" đã cập nhật.`;
+            }
+            case "complete_task": {
+                const { error } = await db.from("tasks").update({ status: "completed", progress: 100 }).eq("task_id", taskId);
+                if (error) fail(error, "Không đánh dấu hoàn thành được.");
+                await db.from("task_assignments").update({ assignment_state: "completed", is_done: true }).eq("task_id", taskId);
+                return `"${await aceTaskTitle(taskId)}" đã hoàn thành.`;
+            }
+            case "create_task": {
+                const { data: latest } = await db.from("tasks").select("task_no").eq("event_id", action.event_id)
+                    .order("task_no", { ascending: false }).limit(1);
+                const nextNo = (latest?.[0]?.task_no || 0) + 1;
+                const newId = `T${String(nextNo).padStart(3, "0")}`;
+                const role = action.role || "general";
+                const taskType = role.includes("content") ? "OnPage"
+                    : (role.includes("photo") || role.includes("video") || role.includes("editor") ? "Media" : "Product");
+                const { error } = await db.from("tasks").insert({
+                    task_id: newId, task_no: nextNo, event_id: action.event_id,
+                    task_title: action.title, task_type: taskType,
+                    submission_label: `${nextNo}. ${action.title}`,
+                    description: "Phụ thuộc: Không.",
+                    package_deadline_date: action.deadline_date || null,
+                    package_deadline_time: action.deadline_time || null,
+                    is_cancelled: false, post_done: false, status: "not_started", progress: 0
+                });
+                if (error) fail(error, "Không tạo được công việc.");
+                if (action.member_id) {
+                    const { error: assignError } = await db.from("task_assignments").insert({
+                        task_id: newId, role, member_id: action.member_id,
+                        backup_member_id: null, assignment_state: "assigned", is_done: false
+                    });
+                    if (assignError) console.error("[ACE] Không phân công được task mới:", assignError);
+                }
+                return `đã tạo công việc "${action.title}" (${newId}).`;
+            }
+            case "update_deadline": {
+                const patch = { package_deadline_date: action.deadline_date };
+                if (action.deadline_time != null) patch.package_deadline_time = action.deadline_time;
+                const { error } = await db.from("tasks").update(patch).eq("task_id", taskId);
+                if (error) fail(error, "Không đổi được deadline.");
+                return `deadline "${await aceTaskTitle(taskId)}" đã đổi sang ${action.deadline_date}${action.deadline_time ? ` ${action.deadline_time}` : ""}.`;
+            }
+            case "reassign_task": {
+                const { data: rows } = await db.from("task_assignments").select("task_id,role").eq("task_id", taskId);
+                const role = action.role || rows?.[0]?.role || "general";
+                if (rows?.length) {
+                    const { error } = await db.from("task_assignments").update({ member_id: action.member_id })
+                        .eq("task_id", taskId).eq("role", role);
+                    if (error) fail(error, "Không đổi được người phụ trách.");
+                } else {
+                    const { error } = await db.from("task_assignments").insert({
+                        task_id: taskId, role, member_id: action.member_id,
+                        backup_member_id: null, assignment_state: "assigned", is_done: false
+                    });
+                    if (error) fail(error, "Không phân công được.");
+                }
+                return `đã đổi người phụ trách "${await aceTaskTitle(taskId)}" sang ${await aceMemberLabel(action.member_id)}.`;
+            }
+            case "delete_task": {
+                const { error } = await db.from("tasks").update({ is_cancelled: true }).eq("task_id", taskId);
+                if (error) fail(error, "Không xóa được công việc.");
+                return `đã ẩn công việc "${await aceTaskTitle(taskId)}".`;
+            }
+            default:
+                throw new Error(`ACE chưa hỗ trợ thao tác "${action.type}".`);
+        }
+    }
+    const appendAceActionResult = text => {
+        appendMessage("assistant", text);
+        currentMessages.push({ role: "assistant", content: text });
+        conversationHistory.push({ role: "assistant", content: text });
+        persistCurrentConversation();
+    };
+    async function showAceActionConfirm(action) {
+        const card = document.createElement("div");
+        card.className = "ace-action-confirm";
+        const title = action.task_id ? await aceTaskTitle(action.task_id) : "";
+        const summary = document.createElement("p");
+        summary.textContent = describeAceAction(action, title);
+        if (action.type === "reassign_task") {
+            summary.textContent = `Đổi người phụ trách "${title}" sang ${await aceMemberLabel(action.member_id)}?`;
+        }
+        const buttons = document.createElement("div");
+        buttons.className = "ace-action-confirm-buttons";
+        const okButton = document.createElement("button");
+        okButton.type = "button";
+        okButton.className = "ace-action-confirm-ok";
+        okButton.textContent = "Đồng ý, thực hiện";
+        const cancelButton = document.createElement("button");
+        cancelButton.type = "button";
+        cancelButton.textContent = "Hủy";
+        okButton.addEventListener("click", async () => {
+            okButton.disabled = true;
+            cancelButton.disabled = true;
+            setStatus("ACE đang thực hiện...");
+            try {
+                const done = await executeAceAction(action);
+                card.remove();
+                appendAceActionResult(`Đã thực hiện: ${done}`);
+            } catch (error) {
+                console.error("ACE không thực hiện được thao tác:", error);
+                card.remove();
+                appendAceActionResult(`Không thực hiện được: ${error.message || "Lỗi không xác định."}`);
+            } finally {
+                setStatus("");
+            }
+        });
+        cancelButton.addEventListener("click", () => {
+            card.remove();
+            appendAceActionResult("Đã hủy thao tác.");
+        });
+        buttons.append(okButton, cancelButton);
+        card.append(summary, buttons);
+        messages.appendChild(card);
+        messages.scrollTo({ top: messages.scrollHeight, behavior: "smooth" });
+    }
 
     launcher.addEventListener("click", () => setOpen(panel.hidden));
     minimizeButton.addEventListener("click", () => setOpen(false));
@@ -1285,6 +1536,7 @@ async function initializeAceChatbot(container, user) {
             );
             appendMessage("assistant", result.reply);
             currentMessages.push({ role: "assistant", content: result.reply });
+            if (result?.action) showAceActionConfirm(result.action);
             if (await persistCurrentConversation()) setStatus("");
         } catch (error) {
             if (controller.signal.aborted) {

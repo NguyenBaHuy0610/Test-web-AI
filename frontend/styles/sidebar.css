@@ -1231,6 +1231,46 @@
     border-color: #AEB8F0;
 }
 
+.ace-action-confirm {
+    margin-top: 9px;
+    padding: 10px 12px;
+    border: 1px solid #F0C36B;
+    border-radius: 12px;
+    background: #FFF8E6;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.ace-action-confirm p {
+    margin: 0 0 9px;
+}
+
+.ace-action-confirm-buttons {
+    display: flex;
+    gap: 8px;
+}
+
+.ace-action-confirm-buttons button {
+    padding: 6px 12px;
+    border: 1px solid #D5DAF5;
+    border-radius: 18px;
+    background: #fff;
+    color: #4F5FC8;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.ace-action-confirm-buttons button:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.ace-action-confirm-ok {
+    background: #4F5FC8 !important;
+    border-color: #4F5FC8 !important;
+    color: #fff !important;
+}
+
 .ace-chatbot-history {
     min-height: 0;
     flex: 1;
