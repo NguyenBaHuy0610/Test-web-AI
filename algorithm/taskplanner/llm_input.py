@@ -58,7 +58,7 @@ Quy tắc:
    Cả hai là SỐ GIỜ NGUYÊN, tối thiểu 1 (1, 2, 3...), hoặc ghi 2d = 2 ngày. Không dùng số lẻ như 0.5 hay 0.25.
 5. KHÔNG tự đặt hạn nộp nháp hay hạn feedback, hệ thống sẽ tính.
 
-6. Nếu ghi cột roles thì CHỈ dùng 5 giá trị: editor, content, design, photo, technician. "Manager"/trưởng ban không phải role.
+6. Nếu ghi cột roles thì CHỈ dùng 4 giá trị: editor, content, design, photo. "Manager"/trưởng ban không phải role.
 
 Cột CSV: id,name,duration,roles,depends_on,complexity,on_air,start,effort,category
 on_air dạng 2026-11-09 08:00. Ô nhiều giá trị ngăn bằng dấu ';'.

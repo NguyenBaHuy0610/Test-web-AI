@@ -469,9 +469,6 @@ function normalizeMemberGroup(value) {
         content: "Content",
         content_writer: "Content",
         content_creator: "Content",
-        tech: "Tech",
-        technician: "Tech",
-        technical: "Tech",
         photo: "Photo",
         photographer: "Photo",
         photography: "Photo"

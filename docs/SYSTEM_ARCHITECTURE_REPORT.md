@@ -133,7 +133,7 @@ erDiagram
    - `workspace_id` (TEXT, FK): Workspace sở hữu hồ sơ.
    - `is_active` (BOOLEAN): Trạng thái hoạt động (mặc định `true`).
 4. **`member_roles`**: Nhóm chức năng chuyên môn của từng thành viên.
-   - Cột: `member_id`, `role` (`'content'`, `'design'`, `'photo'`, `'video'`, `'technician'`), `in_roster` (BOOLEAN).
+   - Cột: `member_id`, `role` (`'content'`, `'design'`, `'photo'`, `'video'`), `in_roster` (BOOLEAN).
 5. **`member_availability`**: Lịch rảnh hàng tuần theo khung giờ.
    - Cột: `availability_id` (UUID), `member_id`, `weekday` (INTEGER 2..8 tương ứng Thứ Hai .. Chủ Nhật), `start_time` (TIME), `end_time` (TIME).
 6. **`events`**: Sự kiện / Chiến dịch truyền thông.
@@ -213,7 +213,7 @@ Toàn bộ các bảng đều được bật RLS (`ENABLE ROW LEVEL SECURITY`) v
 
 ### 4.4. Quản lý công việc (`tasks.html` & `tasks.js`)
 - Danh sách công việc phân loại theo trạng thái: Cần làm (Todo), Đang làm (In Progress), Chờ duyệt (Review), Hoàn thành (Done).
-- Bộ lọc kết hợp: Lọc theo Nhóm chuyên môn (Content, Design, Video, Photo, Tech) và Trạng thái.
+- Bộ lọc kết hợp: Lọc theo Nhóm chuyên môn (Content, Design, Video, Photo) và Trạng thái.
 - Đánh dấu công việc thuộc **Đường găng (Critical Path)** bằng huy hiệu đỏ nổi bật.
 - Hỗ trợ xem hạn nộp nháp (Draft), hạn phản hồi (Feedback) và ngày lên sóng (On-air).
 
@@ -282,7 +282,7 @@ flowchart TD
 | 1 | Nghiên cứu & Chọn mẫu | Content | 4h | Không | 2 | Online |
 | 2 | Thiết kế Poster & Banner | Design | 8h | Task 1 | 2 | Online |
 | 3 | Sản xuất Video hướng dẫn | Video, Content | 12h | Task 1 | 3 | Online |
-| 4 | Chuẩn bị nguyên liệu | Technician | 6h | Task 1 | 2 | Online |
+| 4 | Chuẩn bị nguyên liệu | Photo | 6h | Task 1 | 2 | Online |
 | 5 | Tổ chức Workshop | All | 4h | Task 2, Task 3, Task 4 | 3 | Trực tiếp tại sự kiện |
 | 6 | Hậu kỳ & Báo cáo tổng kết | Content, Video | 6h | Task 5 | 2 | Online |
 ```

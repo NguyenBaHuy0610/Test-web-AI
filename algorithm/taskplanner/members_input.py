@@ -1,6 +1,6 @@
 """Đọc và kiểm tra dữ liệu thành viên.
 
-Chuyên môn (roles) chỉ có 5 giá trị: editor, content, design, photo, technician.
+Chuyên môn (roles) chỉ có 4 giá trị: editor, content, design, photo.
 Chức vụ như "Manager"/trưởng ban KHÔNG phải role: bị bỏ khỏi roles (phân quyền do phần khác xử lý).
 """
 from __future__ import annotations
@@ -9,14 +9,14 @@ from dataclasses import dataclass, field
 
 from .models import Member
 
-ALL_ROLES = ("editor", "content", "design", "photo", "technician")
+ALL_ROLES = ("editor", "content", "design", "photo")
 
 # Tên gọi khác của cùng một role ("Video" trong dữ liệu cũ nghĩa là editor)
 ROLE_ALIASES = {"edit": "editor", "editor": "editor", "video": "editor", "content": "content",
-                "design": "design", "designer": "design", "photo": "photo", "technician": "technician"}
+                "design": "design", "designer": "design", "photo": "photo"}
 # Những từ chỉ chức vụ, không phải chuyên môn
 POSITION_WORDS = {"manager", "head", "admin", "trưởng ban", "truong ban", "leader"}
-# "All" = làm được mọi việc = đủ cả 5 role
+# "All" = làm được mọi việc = đủ cả 4 role
 ALL_WORDS = {"all", "tất cả", "tat ca"}
 
 
@@ -24,7 +24,7 @@ ALL_WORDS = {"all", "tất cả", "tat ca"}
 class NormalizedRoles:
     roles: list = field(default_factory=list)
     notes: list = field(default_factory=list)    # điều đã tự bỏ hoặc chuyển đổi
-    unknown: list = field(default_factory=list)  # giá trị không thuộc 5 role
+    unknown: list = field(default_factory=list)  # giá trị không thuộc 4 role
 
 
 def normalize_roles(raw) -> NormalizedRoles:
@@ -55,6 +55,6 @@ def member_from_dict(d: dict, strict: bool = True) -> Member:
     n = normalize_roles(d.get("roles"))
     if n.unknown and strict:
         raise ValueError(f"Thành viên {d.get('id') or d.get('name')}: role không hợp lệ {n.unknown}. "
-                         f"Chỉ có 5 role: {', '.join(ALL_ROLES)}")
+                         f"Chỉ có 4 role: {', '.join(ALL_ROLES)}")
     return Member(id=str(d["id"]), name=d.get("name", ""), roles=n.roles, schedule=d.get("schedule"),
                   quota=d.get("quota"))

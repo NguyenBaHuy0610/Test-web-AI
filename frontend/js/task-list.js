@@ -238,9 +238,6 @@
       content: "content",
       content_writer: "content",
       content_creator: "content",
-      tech: "tech",
-      technician: "tech",
-      technical: "tech",
       photo: "photo",
       photographer: "photo",
       photography: "photo"
@@ -254,7 +251,6 @@
       edit: "Edit",
       design: "Design",
       content: "Content",
-      tech: "Tech",
       photo: "Photo"
     };
     return labels[normalized] || String(value || "").trim();

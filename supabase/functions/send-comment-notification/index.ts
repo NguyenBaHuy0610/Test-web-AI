@@ -212,7 +212,7 @@ function renderMentionEmailHtml(recipientName: string, authorName: string, taskT
         .replace(/>/g, "&gt;");
 
     // Highlight @all & known roles
-    safeContent = safeContent.replace(/@(all|leader|content|design|editor|photo|technician)\b/gi, '<strong style="color: #4f46e5; background: #e0e7ff; padding: 2px 6px; border-radius: 4px;">@$1</strong>');
+    safeContent = safeContent.replace(/@(all|leader|content|design|editor|photo)\b/gi, '<strong style="color: #4f46e5; background: #e0e7ff; padding: 2px 6px; border-radius: 4px;">@$1</strong>');
 
     // Highlight recipient name if present
     if (recipientName && recipientName !== "Bạn") {

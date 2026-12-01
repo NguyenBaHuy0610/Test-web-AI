@@ -147,7 +147,7 @@ async function getMembership(user, token, env) {
 
 const ROLE_NAMES = {
   content_writer: "Content Writer", designer: "Designer", editor: "Video Editor",
-  photographer: "Photographer", technician: "Technician"
+  photographer: "Photographer"
 };
 const contextCache = new Map(); // userId -> { at, text }
 const CONTEXT_TTL_MS = 60 * 1000;

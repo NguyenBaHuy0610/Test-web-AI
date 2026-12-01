@@ -26,8 +26,7 @@
         { type: "role", role: "content", label: "@content", name: "Ban Nội dung", sub: "Nhóm Content" },
         { type: "role", role: "design", label: "@design", name: "Ban Thiết kế", sub: "Nhóm Design" },
         { type: "role", role: "editor", label: "@editor", name: "Ban Video / Editor", sub: "Nhóm Editor" },
-        { type: "role", role: "photo", label: "@photo", name: "Ban Hình ảnh / Photo", sub: "Nhóm Photo" },
-        { type: "role", role: "technician", label: "@technician", name: "Ban Kỹ thuật", sub: "Nhóm Technician" }
+        { type: "role", role: "photo", label: "@photo", name: "Ban Hình ảnh / Photo", sub: "Nhóm Photo" }
     ];
 
     function escapeHTML(text) {
@@ -74,7 +73,6 @@
         if (["design", "thiết kế"].includes(normalized)) return "role-badge-design";
         if (["editor", "video", "dựng"].includes(normalized)) return "role-badge-editor";
         if (["photo", "ảnh", "nhiếp ảnh"].includes(normalized)) return "role-badge-photo";
-        if (["technician", "kỹ thuật"].includes(normalized)) return "role-badge-technician";
         return "role-badge-member";
     }
 
@@ -85,7 +83,6 @@
         if (["design", "thiết kế"].includes(normalized)) return "Design";
         if (["editor", "video", "dựng"].includes(normalized)) return "Editor";
         if (["photo", "ảnh", "nhiếp ảnh"].includes(normalized)) return "Photo";
-        if (["technician", "kỹ thuật"].includes(normalized)) return "Kỹ thuật";
         return role || "Thành viên";
     }
 
