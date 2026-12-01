@@ -365,6 +365,156 @@ function formatMessage(content) {
         .join("");
 }
 
+// --- Sửa trực tiếp trên bảng timeline (bản nháp, bấm đúp vào ô) ---
+// Chỉ task MỚI được sửa: chế độ xem không có nút lưu, còn ở chế độ thêm,
+// task đã có sẽ không được lưu lại nên sửa cũng mất. Sửa tên / hạn nộp /
+// người phụ trách trên bản nháp; bấm "Xác nhận & Lưu" mới lưu xuống DB.
+// Hạn nộp là kết quả CPM tính ra nên sửa tay không tính lại đường găng;
+// cột Trạng thái không có trong bản nháp (task chưa lưu) nên sửa trạng thái
+// ở bảng Danh sách công việc.
+function tlIsEditableTask(task, planMode) {
+    if (!task || planMode === "view") return false;
+    if (planMode === "add") return !task.is_existing;
+    return true;
+}
+function tlVnDateTimeToISO(dateStr, timeStr) {
+    const m = String(dateStr || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const t = String(timeStr || "22:00").match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+    if (!m || !t) return null;
+    return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +t[1] - 7, +t[2])).toISOString();
+}
+function tlIsoToDatetimeLocalValue(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const vn = new Date(d.getTime() + 7 * 3600 * 1000);
+    const p = n => String(n).padStart(2, "0");
+    return `${vn.getUTCFullYear()}-${p(vn.getUTCMonth() + 1)}-${p(vn.getUTCDate())}T${p(vn.getUTCHours())}:${p(vn.getUTCMinutes())}`;
+}
+let tlMembersCache = null;
+async function tlLoadWorkspaceMembers() {
+    if (tlMembersCache) return tlMembersCache;
+    const client = window.supabaseClient;
+    if (!client) return [];
+    const { data, error } = await client.from("members").select("member_id, member_label");
+    if (error) {
+        console.error("[dashboard] Không tải được danh sách thành viên:", error);
+        return [];
+    }
+    tlMembersCache = (data || [])
+        .map(m => ({ id: String(m.member_id), label: m.member_label || m.member_id }))
+        .sort((a, b) => a.label.localeCompare(b.label, "vi"));
+    return tlMembersCache;
+}
+function tlFormatDraft(date) {
+    if (!date) return "—";
+    const d = new Date(date);
+    if (Number.isNaN(d.getTime())) return "—";
+    return new Intl.DateTimeFormat(window.AppI18n?.locale || "vi-VN", {
+        day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"
+    }).format(d);
+}
+// Sửa một ô của bản nháp trong bảng timeline: đổi thẳng trên đối tượng
+// plan (state.pendingTimelinePlan giữ cùng tham chiếu) nên bấm "Xác nhận
+// & Lưu" sẽ lưu đúng giá trị đã sửa; không tính lại CPM.
+function tlEditDraftCell(cell, task, field) {
+    if (cell.querySelector("input, select")) return;
+    const originalHTML = cell.innerHTML;
+    const cancel = () => { cell.innerHTML = originalHTML; };
+    if (field === "name") {
+        const input = document.createElement("input");
+        input.type = "text";
+        input.className = "cell-editor-input";
+        input.value = task.name || "";
+        input.setAttribute("aria-label", "Tên công việc");
+        cell.replaceChildren(input);
+        input.focus();
+        input.select();
+        let settled = false;
+        const commit = () => {
+            if (settled) return;
+            settled = true;
+            const value = input.value.trim();
+            if (!value) { alert("Tên công việc không được để trống."); cancel(); return; }
+            task.name = value;
+            cell.innerHTML = originalHTML;
+            const strong = cell.querySelector("strong");
+            if (strong) strong.textContent = value;
+        };
+        input.addEventListener("keydown", event => {
+            if (event.key === "Enter") commit();
+            else if (event.key === "Escape") { settled = true; cancel(); }
+        });
+        input.addEventListener("blur", () => { if (!settled) commit(); });
+        return;
+    }
+    if (field === "deadline") {
+        const input = document.createElement("input");
+        input.type = "datetime-local";
+        input.className = "cell-editor-input";
+        input.value = task.deadline ? tlIsoToDatetimeLocalValue(new Date(task.deadline).toISOString()) : "";
+        input.setAttribute("aria-label", "Hạn nộp nháp");
+        cell.replaceChildren(input);
+        input.focus();
+        let settled = false;
+        const commit = () => {
+            if (settled) return;
+            settled = true;
+            if (!input.value) { cancel(); return; }
+            const next = new Date(input.value);
+            if (Number.isNaN(next.getTime())) { alert("Ngày giờ chưa đúng."); cancel(); return; }
+            task.deadline = next;
+            cell.textContent = tlFormatDraft(next);
+        };
+        input.addEventListener("keydown", event => {
+            if (event.key === "Enter") commit();
+            else if (event.key === "Escape") { settled = true; cancel(); }
+        });
+        input.addEventListener("blur", () => { if (!settled) commit(); });
+        return;
+    }
+    if (field === "assignee") {
+        tlLoadWorkspaceMembers().then(members => {
+            if (!members.length) { alert("Không tải được danh sách thành viên."); return; }
+            const select = document.createElement("select");
+            select.className = "cell-editor-input";
+            select.setAttribute("aria-label", "Người phụ trách");
+            const empty = document.createElement("option");
+            empty.value = "";
+            empty.textContent = "Chưa phân công";
+            select.append(empty);
+            members.forEach(m => {
+                const option = document.createElement("option");
+                option.value = m.id;
+                option.textContent = m.label;
+                select.append(option);
+            });
+            select.value = task.assignee ? String(task.assignee) : "";
+            cell.replaceChildren(select);
+            select.focus();
+            let settled = false;
+            const commit = () => {
+                if (settled) return;
+                settled = true;
+                const value = select.value || null;
+                task.assignee = value;
+                task.assignee_name = value
+                    ? (members.find(m => m.id === value)?.label || value)
+                    : null;
+                task.backup = null;
+                task.backup_name = null;
+                cell.innerHTML = value ? escapeHTML(task.assignee_name) : "Chưa phân công";
+            };
+            select.addEventListener("change", commit);
+            select.addEventListener("keydown", event => {
+                if (event.key === "Enter") commit();
+                else if (event.key === "Escape") { settled = true; cancel(); }
+            });
+            select.addEventListener("blur", () => { if (!settled) commit(); });
+        });
+    }
+}
+
+
 function renderTimelinePlanCard(plan) {
     const { event, tasks, cpm } = plan;
     const codeOf = id => (plan.codeById && plan.codeById[id]) || id;
@@ -387,14 +537,18 @@ function renderTimelinePlanCard(plan) {
         const depCodes = (t.depends_on || []).map(codeOf);
         const newBadge = isNew ? ` <span style="background:#dcfce7;color:#166534;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:4px;">MỚI</span>` : "";
         const depNote = isNew && depCodes.length ? `<br><small style="color:#64748b;">Làm sau ${depCodes.join(", ")}</small>` : "";
+        const editable = tlIsEditableTask(t, plan.mode);
+        const editAttrs = field => editable
+            ? ` class="tl-editable" data-field="${field}" data-task-id="${escapeHTML(t.id)}" title="Bấm đúp để sửa"`
+            : "";
 
         return `<tr${isNew ? ' style="background:rgba(34,197,94,0.10);"' : ""}>
             <td><strong>${t.code || t.id}</strong></td>
-            <td><strong>${escapeHTML(t.name)}</strong>${newBadge}${depNote}</td>
+            <td${editAttrs("name")}><strong>${escapeHTML(t.name)}</strong>${newBadge}${depNote}</td>
             <td>${t.duration}h</td>
-            <td>${primary}${backup}</td>
+            <td${editAttrs("assignee")}>${primary}${backup}</td>
             <td>${onAirStr}</td>
-            <td>${draftStr}</td>
+            <td${editable && !t.is_live ? editAttrs("deadline") : ""}>${draftStr}</td>
             <td>${fbStr}</td>
             <td>${badge}</td>
         </tr>`;
@@ -415,6 +569,7 @@ function renderTimelinePlanCard(plan) {
         <p style="font-size: 12px; color: #475569; margin: 0 0 8px;">
             📌 Đường găng (Critical Path): <strong style="color: #b91c1c;">${cpm.criticalPath.map(codeOf).join(" → ") || "Không có"}</strong>
         </p>
+        ${isViewPlan ? "" : `<p style="font-size: 11.5px; color: #64748b; margin: 0 0 8px;">Bấm đúp vào Tên, Hạn nộp nháp hoặc Phân công của task mới để sửa bản nháp trước khi lưu.</p>`}
         <div style="overflow-x: auto;">
             <table class="timeline-table">
                 <thead>
@@ -445,6 +600,13 @@ function renderTimelinePlanCard(plan) {
 
     const saveBtn = card.querySelector(".btn-confirm-save");
     const statusMsg = card.querySelector(".save-status-msg");
+    card.querySelector("table.timeline-table")?.addEventListener("dblclick", event => {
+        const cell = event.target.closest("td.tl-editable");
+        if (!cell) return;
+        const task = plan.tasks.find(x => String(x.id) === String(cell.dataset.taskId));
+        if (!task) return;
+        tlEditDraftCell(cell, task, cell.dataset.field);
+    });
     if (isViewPlan) {
         saveBtn.closest("div").remove();
         return card;

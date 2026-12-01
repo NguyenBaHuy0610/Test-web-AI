@@ -141,6 +141,44 @@
     return state.memberNames.get(String(id)) || id || "Chưa phân công";
   }
 
+  // --- Sửa trực tiếp trên bảng (bấm đúp vào ô) ---
+  // Leader sửa được Tên / Deadline / Người thực hiện / Trạng thái.
+  // Thành viên chỉ sửa Trạng thái của task giao cho mình (không được
+  // Hoàn thành/Hủy — theo đúng luật ở "Việc của tôi").
+  const EDITABLE_COLUMNS = { name: 0, assignee: 3, deadline: 5, status: 7 };
+
+  // Giờ VN (UTC+7) -> ISO UTC; dùng khi lưu deadline (DB lưu cả 3 cột
+  // package_deadline_date/time/_at, hiển thị ưu tiên _at).
+  function vnDateTimeToISO(dateStr, timeStr) {
+    const m = String(dateStr || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const t = String(timeStr || "22:00").match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+    if (!m || !t) return null;
+    return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +t[1] - 7, +t[2])).toISOString();
+  }
+  function isoToDatetimeLocalValue(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const vn = new Date(d.getTime() + 7 * 3600 * 1000);
+    const p = n => String(n).padStart(2, "0");
+    return `${vn.getUTCFullYear()}-${p(vn.getUTCMonth() + 1)}-${p(vn.getUTCDate())}T${p(vn.getUTCHours())}:${p(vn.getUTCMinutes())}`;
+  }
+  function taskDeadlineInputValue(task) {
+    if (task.package_deadline_at) return isoToDatetimeLocalValue(task.package_deadline_at);
+    if (task.package_deadline_date) return `${task.package_deadline_date}T${task.package_deadline_time || "22:00"}`;
+    return "";
+  }
+  // Task live (vd: chụp hình tại ngày on-air) có deadline = ngày on-air,
+  // sửa riêng deadline sẽ phá quan hệ đó nên chặn.
+  function isLiveTask(task) {
+    if (!task.on_air_at || !task.package_deadline_at) return false;
+    return new Date(task.on_air_at).getTime() === new Date(task.package_deadline_at).getTime();
+  }
+  function editableColumnsFor(task) {
+    if (state.isTeamLeader) return ["name", "assignee", "deadline", "status"];
+    const mine = (task.assignments || []).some(a => String(a.member_id) === String(state.memberId));
+    return mine ? ["status"] : [];
+  }
+
   function dependencyReferences(description = "") {
     const match = String(description).match(/Phụ thuộc:\s*([^.\n]*)/i);
     if (!match || !match[1].trim() || /^không$/i.test(match[1].trim())) return [];
@@ -623,16 +661,20 @@
         const members = [...new Set(task.assignments.map(a => a.member_id).filter(Boolean))];
         const backups = [...new Set(task.assignments.map(a => a.backup_member_id).filter(Boolean))];
         const lateBy = overdueDays(task);
+        const editable = editableColumnsFor(task);
+        const editAttr = column => editable.includes(column)
+          ? ` class="editable-cell" title="Bấm đúp để sửa"`
+          : "";
         return `
           <tr class="task-row${lateBy ? " task-row-overdue" : ""}" data-task-id="${esc(task.task_id)}" tabindex="0">
-            <td class="task-name-cell">${esc(task.task_title || task.submission_label || task.task_id)}<small class="task-row-meta">${esc(task.task_no ? `#${task.task_no} · ` : "")}${esc(task.submission_label || task.task_id)}</small></td>
+            <td class="task-name-cell${editable.includes("name") ? " editable-cell" : ""}"${editable.includes("name") ? ' title="Bấm đúp để sửa tên"' : ""}>${esc(task.task_title || task.submission_label || task.task_id)}<small class="task-row-meta">${esc(task.task_no ? `#${task.task_no} · ` : "")}${esc(task.submission_label || task.task_id)}</small></td>
             <td>${esc([task.event_id, task.task_type].filter(Boolean).join(" · ") || "—")}</td>
             <td>${roles.length ? roles.map(r => `<span class="group-chip">${esc(r)}</span>`).join(" ") : "—"}</td>
-            <td>${members.length ? members.map(id => esc(memberLabel(id))).join(", ") : "Chưa phân công"}${backups.length ? `<br><small style="color:#64748b;">(Dự phòng: ${backups.map(id => esc(memberLabel(id))).join(", ")})</small>` : ""}</td>
+            <td${editAttr("assignee")}>${members.length ? members.map(id => esc(memberLabel(id))).join(", ") : "Chưa phân công"}${backups.length ? `<br><small style="color:#64748b;">(Dự phòng: ${backups.map(id => esc(memberLabel(id))).join(", ")})</small>` : ""}</td>
             <td>${esc(onAir(task))}</td>
-            <td><span class="deadline-cell"><span>${esc(deadline(task))}</span>${lateBy ? `<span class="overdue-badge">Trễ hạn · ${lateBy} ngày</span>` : ""}</span></td>
+            <td${editAttr("deadline")}><span class="deadline-cell"><span>${esc(deadline(task))}</span>${lateBy ? `<span class="overdue-badge">Trễ hạn · ${lateBy} ngày</span>` : ""}</span></td>
             <td>${esc(publicationStatus(task))}</td>
-            <td>${task.is_cancelled === true ? '<span class="status-chip status-cancelled">Đã hủy</span>' : statusHTML(taskStatus(task))}</td>
+            <td${editAttr("status")}>${task.is_cancelled === true ? '<span class="status-chip status-cancelled">Đã hủy</span>' : statusHTML(taskStatus(task))}</td>
           </tr>`;
       }).join("");
     }
@@ -897,6 +939,225 @@
     openModal(dom.progressModal);
   }
 
+  // --- Sửa trực tiếp trên bảng: mở editor + lưu ---
+  let activeCellEditor = null;
+  function closeCellEditor(restore = true) {
+    if (!activeCellEditor) return;
+    const { cell, originalHTML } = activeCellEditor;
+    activeCellEditor = null;
+    cell.classList.remove("cell-editing");
+    if (restore) cell.innerHTML = originalHTML;
+  }
+  function membersForRole(role) {
+    const key = String(normalizeFunctionGroup(role) || "").toLocaleLowerCase("vi");
+    const dept = state.workspaceDepartments.get(key);
+    const ids = dept ? [...dept.memberIds] : [...state.memberNames.keys()];
+    return ids
+      .map(id => ({ id: String(id), label: memberLabel(id) }))
+      .sort((a, b) => a.label.localeCompare(b.label, "vi"));
+  }
+  async function saveTaskStatusInline(task, status) {
+    if (state.isTeamLeader) {
+      const { error } = await state.db.from("tasks").update({ status }).eq("task_id", task.task_id);
+      if (error) throw error;
+      const { error: assignError } = await state.db.from("task_assignments")
+        .update({ assignment_state: status, is_done: status === "completed" }).eq("task_id", task.task_id);
+      if (assignError) console.error("[task-list] Không đồng bộ được phân công:", assignError);
+    } else {
+      const { data, error } = await state.db.from("task_assignments")
+        .update({ assignment_state: status, is_done: false })
+        .eq("task_id", task.task_id).eq("member_id", state.memberId).select("task_id");
+      if (error) throw error;
+      if (!data?.length) throw new Error("Không có phân công nào được cập nhật.");
+    }
+  }
+  function startCellEdit(cell, task, column) {
+    if (activeCellEditor) return;
+    if (!editableColumnsFor(task).includes(column)) return;
+    const originalHTML = cell.innerHTML;
+    cell.classList.add("cell-editing");
+    let settled = false;
+    const finish = (restore = true) => {
+      if (settled) return;
+      settled = true;
+      activeCellEditor = null;
+      cell.classList.remove("cell-editing");
+      if (restore) cell.innerHTML = originalHTML;
+    };
+    activeCellEditor = { cell, finish };
+    const fail = message => { alert(message); finish(); };
+    const done = async () => { finish(false); await loadData(); };
+
+    if (column === "name") {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "cell-editor-input";
+      input.value = task.task_title || "";
+      input.setAttribute("aria-label", "Tên công việc");
+      cell.replaceChildren(input);
+      input.focus();
+      input.select();
+      const commit = async () => {
+        if (settled) return;
+        const value = input.value.trim();
+        if (!value) { alert("Tên công việc không được để trống."); input.focus(); return; }
+        if (value === (task.task_title || "")) { finish(); return; }
+        input.disabled = true;
+        const { error } = await state.db.from("tasks").update({ task_title: value }).eq("task_id", task.task_id);
+        if (error) { fail(`Không lưu được tên công việc: ${error.message}`); return; }
+        await done();
+      };
+      input.addEventListener("keydown", event => {
+        if (event.key === "Enter") commit();
+        else if (event.key === "Escape") finish();
+      });
+      input.addEventListener("blur", () => { if (!settled) commit(); });
+      return;
+    }
+
+    if (column === "deadline") {
+      if (isLiveTask(task)) {
+        alert("Task live (vd: chụp hình tại ngày on-air) có deadline = ngày on-air, không sửa riêng deadline được.");
+        finish();
+        return;
+      }
+      const input = document.createElement("input");
+      input.type = "datetime-local";
+      input.className = "cell-editor-input";
+      input.value = taskDeadlineInputValue(task);
+      input.setAttribute("aria-label", "Deadline gói");
+      cell.replaceChildren(input);
+      input.focus();
+      const commit = async () => {
+        if (settled) return;
+        if (!input.value) { alert("Chọn ngày giờ deadline."); input.focus(); return; }
+        const [date, time] = input.value.split("T");
+        const iso = vnDateTimeToISO(date, time);
+        if (!iso) { alert("Ngày giờ deadline chưa đúng."); input.focus(); return; }
+        if (task.package_deadline_date === date && (task.package_deadline_time || "22:00") === time) { finish(); return; }
+        input.disabled = true;
+        const { error } = await state.db.from("tasks").update({
+          package_deadline_date: date, package_deadline_time: time, package_deadline_at: iso
+        }).eq("task_id", task.task_id);
+        if (error) { fail(`Không lưu được deadline: ${error.message}`); return; }
+        await done();
+      };
+      input.addEventListener("keydown", event => {
+        if (event.key === "Enter") commit();
+        else if (event.key === "Escape") finish();
+      });
+      input.addEventListener("blur", () => { if (!settled) commit(); });
+      return;
+    }
+
+    if (column === "status") {
+      const select = document.createElement("select");
+      select.className = "cell-editor-input";
+      select.setAttribute("aria-label", "Trạng thái");
+      const options = state.isTeamLeader
+        ? Object.keys(STATUS)
+        : Object.keys(STATUS).filter(s => s !== "completed" && s !== "cancelled");
+      options.forEach(value => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = STATUS[value];
+        select.append(option);
+      });
+      select.value = taskStatus(task);
+      cell.replaceChildren(select);
+      select.focus();
+      const commit = async () => {
+        if (settled) return;
+        if (select.value === taskStatus(task)) { finish(); return; }
+        select.disabled = true;
+        try {
+          await saveTaskStatusInline(task, select.value);
+        } catch (error) {
+          fail(`Không lưu được trạng thái: ${error.message || "Lỗi không xác định."}`);
+          return;
+        }
+        await done();
+      };
+      select.addEventListener("change", commit);
+      select.addEventListener("keydown", event => {
+        if (event.key === "Enter") commit();
+        else if (event.key === "Escape") finish();
+      });
+      select.addEventListener("blur", () => { if (!settled) commit(); });
+      return;
+    }
+
+    if (column === "assignee") {
+      const assignments = task.assignments || [];
+      if (!assignments.length) {
+        alert("Task này chưa có phân công nào để sửa.");
+        finish();
+        return;
+      }
+      const wrap = document.createElement("div");
+      wrap.className = "cell-editor-assignees";
+      const selects = assignments.map(a => {
+        const row = document.createElement("div");
+        row.className = "cell-editor-row";
+        const label = document.createElement("span");
+        label.textContent = `${a.role || "Thành viên"}:`;
+        const select = document.createElement("select");
+        select.className = "cell-editor-input";
+        const empty = document.createElement("option");
+        empty.value = "";
+        empty.textContent = "Chưa phân công";
+        select.append(empty);
+        membersForRole(a.role).forEach(m => {
+          const option = document.createElement("option");
+          option.value = m.id;
+          option.textContent = m.label;
+          select.append(option);
+        });
+        select.value = a.member_id ? String(a.member_id) : "";
+        row.append(label, select);
+        wrap.append(row);
+        return { assignment: a, select };
+      });
+      const actions = document.createElement("div");
+      actions.className = "cell-editor-actions";
+      const okButton = document.createElement("button");
+      okButton.type = "button";
+      okButton.className = "cell-editor-ok";
+      okButton.textContent = "Lưu";
+      const cancelButton = document.createElement("button");
+      cancelButton.type = "button";
+      cancelButton.textContent = "Hủy";
+      okButton.addEventListener("click", async () => {
+        if (settled) return;
+        okButton.disabled = true;
+        cancelButton.disabled = true;
+        try {
+          for (const { assignment, select } of selects) {
+            const nextId = select.value || null;
+            const prevId = assignment.member_id ? String(assignment.member_id) : null;
+            if (nextId === prevId) continue;
+            const patch = { member_id: nextId };
+            if (nextId && assignment.backup_member_id && String(assignment.backup_member_id) === nextId) {
+              patch.backup_member_id = null; // tránh chính = dự phòng
+            }
+            const { error } = await state.db.from("task_assignments").update(patch)
+              .eq("task_id", task.task_id).eq("role", assignment.role);
+            if (error) throw error;
+          }
+        } catch (error) {
+          fail(`Không lưu được người phụ trách: ${error.message || "Lỗi không xác định."}`);
+          return;
+        }
+        await done();
+      });
+      cancelButton.addEventListener("click", () => finish());
+      actions.append(okButton, cancelButton);
+      wrap.append(actions);
+      cell.replaceChildren(wrap);
+      selects[0]?.select.focus();
+    }
+  }
+
   function bind() {
     let searchTimer;
     dom.search?.addEventListener("input", () => {
@@ -958,6 +1219,18 @@
     dom.tbody?.addEventListener("click", event => {
       const row = event.target.closest("[data-task-id]");
       if (row) openDetail(row.dataset.taskId);
+    });
+    dom.tbody?.addEventListener("dblclick", event => {
+      const cell = event.target.closest("td");
+      const row = event.target.closest("[data-task-id]");
+      if (!cell || !row) return;
+      const task = state.tasks.find(t => String(t.task_id) === String(row.dataset.taskId));
+      if (!task) return;
+      const columnIndex = [...row.cells].indexOf(cell);
+      const column = Object.keys(EDITABLE_COLUMNS).find(key => EDITABLE_COLUMNS[key] === columnIndex);
+      if (!column) return;
+      event.preventDefault();
+      startCellEdit(cell, task, column);
     });
     dom.tbody?.addEventListener("keydown", event => {
       if (event.key === "Enter" || event.key === " ") {
@@ -1029,6 +1302,7 @@
     dom.form?.addEventListener("submit", saveProgress);
     document.addEventListener("keydown", e => {
       if (e.key === "Escape") {
+        if (activeCellEditor) { closeCellEditor(); return; }
         closeModal(dom.progressModal);
         closeModal(dom.detailModal);
       }
@@ -1090,4 +1364,7 @@
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);
   } else init();
+
+  // Hook cho smoke test (drive-fixed/test-inline-edit.js).
+  window.TaskListInlineEdit = { vnDateTimeToISO, isoToDatetimeLocalValue, isLiveTask };
 })();

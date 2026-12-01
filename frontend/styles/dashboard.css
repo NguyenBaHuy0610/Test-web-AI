@@ -1969,3 +1969,23 @@ body:has(.chat-panel) .ace-chatbot-widget {
         gap: 0;
     }
 }
+
+/* Sửa trực tiếp trên bảng timeline: bấm đúp vào ô của task mới. */
+.timeline-table td.tl-editable {
+    cursor: cell;
+}
+
+.timeline-table td.tl-editable:hover {
+    background: rgba(79, 95, 200, 0.08);
+    box-shadow: inset 0 0 0 1px #AEB8F0;
+}
+
+.timeline-table .cell-editor-input {
+    width: 100%;
+    min-width: 110px;
+    padding: 6px 8px;
+    border: 1px solid #4F5FC8;
+    border-radius: 8px;
+    font: inherit;
+    background: #fff;
+}
