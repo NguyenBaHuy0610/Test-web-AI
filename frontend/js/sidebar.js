@@ -723,6 +723,49 @@ function startDashboardRename(item, titleEl, conversation) {
     input.addEventListener("blur", () => { if (!settled) commit(); });
 }
 
+// Việc 7 — Thu gọn sidebar thành cột icon (desktop): bấm nút ở mép sidebar
+// để thu/mở; trạng thái lưu vào localStorage nên chuyển trang vẫn giữ.
+// Khi thu, chỉ còn icon, lia chuột vào icon thì hiện chữ (tooltip CSS).
+const SIDEBAR_COLLAPSED_KEY = "mediatask_sidebar_collapsed";
+
+function initializeSidebarCollapse(container) {
+    const toggle = container.querySelector("#sidebarCollapseToggle");
+    if (!toggle) return;
+
+    // Tooltip dự phòng (title của trình duyệt) lấy chữ từ nhãn của mục.
+    container.querySelectorAll(".menu-item").forEach(item => {
+        const label = item.querySelector("span")?.textContent?.trim();
+        if (label) item.title = label;
+    });
+
+    const apply = collapsed => {
+        document.documentElement.classList.toggle("sidebar-collapsed", collapsed);
+        toggle.setAttribute("aria-expanded", String(!collapsed));
+        toggle.setAttribute("aria-label", collapsed ? "Mở rộng sidebar" : "Thu gọn sidebar");
+        toggle.title = collapsed ? "Mở rộng sidebar" : "Thu gọn sidebar";
+        toggle.innerHTML = `<i data-lucide="${collapsed ? "panel-left-open" : "panel-left-close"}"></i>`;
+        window.lucide?.createIcons();
+    };
+
+    let collapsed = false;
+    try {
+        collapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1";
+    } catch (error) {
+        console.warn("Không thể đọc trạng thái thu gọn sidebar:", error);
+    }
+    apply(collapsed);
+
+    toggle.addEventListener("click", () => {
+        collapsed = !collapsed;
+        try {
+            localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? "1" : "0");
+        } catch (error) {
+            console.warn("Không thể lưu trạng thái thu gọn sidebar:", error);
+        }
+        apply(collapsed);
+    });
+}
+
 function initializeChatHistoryToggle(container) {
     const toggle = container.querySelector("#chatHistoryToggle");
     const list = container.querySelector("#chatHistoryList");
@@ -2060,6 +2103,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         container.innerHTML = await response.text();
         initializeChatHistoryToggle(container);
+        initializeSidebarCollapse(container);
         const dashboardItem = container.querySelector('[data-page="dashboard"]');
         let cachedRole = null;
         try {

@@ -1842,3 +1842,155 @@
     font-size: 13px;
     background: #fff;
 }
+
+/* =========================================
+   VIỆC 7 — THU GỌN SIDEBAR THÀNH CỘT ICON (desktop)
+   Nút tròn ở mép phải sidebar để thu/mở. Khi thu, sidebar chỉ còn
+   72px (cùng cỡ bản mobile), chỉ còn icon; lia chuột vào icon thì
+   hiện chữ bằng tooltip. Trạng thái lưu ở localStorage nên chuyển
+   trang vẫn giữ. Trên mobile (<=840px) sidebar vốn đã thu sẵn nên
+   ẩn nút này đi.
+========================================= */
+
+.sidebar-collapse-toggle {
+    position: absolute;
+    top: 24px;
+    right: -13px;
+    z-index: 1001;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid #E1E5F0;
+    border-radius: 50%;
+    background: #fff;
+    color: #5266D5;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(32, 44, 74, .12);
+}
+
+.sidebar-collapse-toggle svg {
+    width: 15px;
+    height: 15px;
+}
+
+.sidebar-collapse-toggle:hover {
+    background: #EEF2FF;
+}
+
+html.sidebar-collapsed {
+    --sidebar-width: 72px;
+}
+
+html.sidebar-collapsed .sidebar {
+    padding: 20px 9px 12px;
+    overflow: visible;
+}
+
+html.sidebar-collapsed .sidebar-brand {
+    justify-content: center;
+    padding: 0;
+}
+
+html.sidebar-collapsed .sidebar-brand span,
+html.sidebar-collapsed .workspace-name,
+html.sidebar-collapsed .menu-item span,
+html.sidebar-collapsed .user-info,
+html.sidebar-collapsed .setting-button,
+html.sidebar-collapsed .section-label {
+    display: none;
+}
+
+html.sidebar-collapsed .menu-item {
+    justify-content: center;
+    padding: 0;
+    position: relative;
+}
+
+/* Lia chuột vào icon thì hiện chữ (tooltip nổi bên phải). */
+html.sidebar-collapsed .menu-item:hover span,
+html.sidebar-collapsed .chat-history-item:hover span {
+    display: block;
+    position: absolute;
+    left: calc(100% + 14px);
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2000;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: #171717;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 400;
+    white-space: nowrap;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .18);
+    pointer-events: none;
+}
+
+/* Lịch sử chat khi thu: chỉ còn icon từng cuộc, bấm để mở cuộc đó. */
+html.sidebar-collapsed .chat-history:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: 12px;
+}
+
+html.sidebar-collapsed .chat-history-header {
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 4px;
+}
+
+html.sidebar-collapsed .chat-history-toggle {
+    width: 42px;
+    flex: 0 0 auto;
+    height: 38px;
+    justify-content: center;
+    padding: 0;
+}
+
+html.sidebar-collapsed .chat-history-clear {
+    display: none;
+}
+
+html.sidebar-collapsed .chat-history-list {
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+}
+
+html.sidebar-collapsed .chat-history-row {
+    width: 100%;
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+}
+
+html.sidebar-collapsed .chat-history-item {
+    width: 42px;
+    min-height: 38px;
+    justify-content: center;
+    gap: 0;
+    padding: 8px 0;
+    overflow: hidden;
+    position: relative;
+}
+
+html.sidebar-collapsed .chat-history-item span {
+    display: none;
+}
+
+/* Khu vực người dùng khi thu: avatar trên, chuông dưới. */
+html.sidebar-collapsed .sidebar-user {
+    flex-direction: column;
+    justify-content: center;
+    gap: 8px;
+    padding: 13px 0 0;
+}
+
+@media (max-width: 840px) {
+    .sidebar-collapse-toggle {
+        display: none;
+    }
+}
