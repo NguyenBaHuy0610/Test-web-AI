@@ -183,10 +183,182 @@ window.addEventListener("ai-conversations-deleted", event => {
     if (!Array.isArray(deletedIds) || !deletedIds.includes(state.conversationId)) return;
 
     state.conversationId = null;
+    clearOpenDashboardConversation();
     state.messages = [];
     state.pendingTimelinePlan = null;
+    clearPendingTimelinePlan();
     DOM.chatMessages.innerHTML = INITIAL_DASHBOARD_CHAT_HTML;
 });
+
+// Việc 6 — Giữ cuộc chat Dashboard đang mở khi chuyển tab: lưu id cuộc
+// đang mở vào localStorage (kèm userId để không mở nhầm cuộc của tài
+// khoản khác dùng chung trình duyệt); quay lại Dashboard thì mở lại
+// đúng cuộc đó, kèm tin nhắn đang gõ dở của từng cuộc. KHÔNG giữ bảng
+// timeline chưa lưu (bảng đó chỉ tồn tại trong bộ nhớ của trang).
+const OPEN_DASHBOARD_CONVERSATION_KEY = "mediatask_open_dashboard_conversation";
+
+function saveOpenDashboardConversation() {
+    try {
+        if (!state.currentUser?.id || !state.conversationId) return;
+        localStorage.setItem(OPEN_DASHBOARD_CONVERSATION_KEY, JSON.stringify({
+            userId: state.currentUser.id,
+            conversationId: state.conversationId
+        }));
+    } catch (error) {
+        console.error("Không thể lưu cuộc trò chuyện Dashboard đang mở:", error);
+    }
+}
+
+function clearOpenDashboardConversation() {
+    try {
+        localStorage.removeItem(OPEN_DASHBOARD_CONVERSATION_KEY);
+    } catch (error) {
+        console.error("Không thể xóa cuộc trò chuyện Dashboard đang mở:", error);
+    }
+}
+
+function getStoredOpenDashboardConversationId() {
+    try {
+        const raw = localStorage.getItem(OPEN_DASHBOARD_CONVERSATION_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || parsed.userId !== state.currentUser?.id) return null;
+        return typeof parsed.conversationId === "string" ? parsed.conversationId : null;
+    } catch (error) {
+        return null;
+    }
+}
+
+// Tin nhắn đang gõ dở: lưu theo từng cuộc (cuộc chưa có id thì khóa "new"),
+// gõ đến đâu lưu đến đó, gửi xong thì xóa.
+const DASHBOARD_CHAT_DRAFTS_KEY = "mediatask_dashboard_chat_drafts";
+
+function loadDashboardChatDrafts() {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(DASHBOARD_CHAT_DRAFTS_KEY) || "null");
+        if (parsed?.userId === state.currentUser?.id && parsed.drafts && typeof parsed.drafts === "object") {
+            return parsed.drafts;
+        }
+    } catch (error) {
+        console.error("Không thể đọc tin nhắn Dashboard đang gõ dở:", error);
+    }
+    return {};
+}
+
+function saveDashboardChatDraft() {
+    try {
+        if (!state.currentUser?.id) return;
+        const drafts = loadDashboardChatDrafts();
+        const key = state.conversationId || "new";
+        const text = DOM.messageInput?.value || "";
+        if (text.trim()) drafts[key] = text;
+        else delete drafts[key];
+        localStorage.setItem(DASHBOARD_CHAT_DRAFTS_KEY, JSON.stringify({
+            userId: state.currentUser.id,
+            drafts
+        }));
+    } catch (error) {
+        console.error("Không thể lưu tin nhắn Dashboard đang gõ dở:", error);
+    }
+}
+
+function restoreDashboardChatDraft() {
+    try {
+        if (!DOM.messageInput) return;
+        const drafts = loadDashboardChatDrafts();
+        DOM.messageInput.value = drafts[state.conversationId || "new"] || "";
+        DOM.messageInput.style.height = "auto";
+        DOM.messageInput.style.height = `${Math.min(DOM.messageInput.scrollHeight, 120)}px`;
+    } catch (error) {
+        console.error("Không thể khôi phục tin nhắn Dashboard đang gõ dở:", error);
+    }
+}
+
+function clearDashboardChatDraft() {
+    try {
+        if (!state.currentUser?.id) return;
+        const drafts = loadDashboardChatDrafts();
+        delete drafts[state.conversationId || "new"];
+        localStorage.setItem(DASHBOARD_CHAT_DRAFTS_KEY, JSON.stringify({
+            userId: state.currentUser.id,
+            drafts
+        }));
+    } catch (error) {
+        console.error("Không thể xóa tin nhắn Dashboard đang gõ dở:", error);
+    }
+}
+
+// Bảng timeline vừa lập nhưng chưa lưu: tin nhắn đã lưu trên Supabase
+// không giữ planData nên bảng sẽ mất khi chuyển tab. Lưu bảng vào
+// localStorage (kèm userId + conversationId) để mở lại đúng cuộc thì
+// gắn lại bảng vào tin nhắn AI cuối cùng. Lưu xong bảng (bấm "Xác nhận
+// & Lưu") hoặc xóa lịch sử thì xóa dấu.
+const PENDING_TIMELINE_PLAN_KEY = "mediatask_pending_timeline_plan";
+
+function savePendingTimelinePlan() {
+    try {
+        if (!state.currentUser?.id || !state.conversationId || !state.pendingTimelinePlan) return;
+        localStorage.setItem(PENDING_TIMELINE_PLAN_KEY, JSON.stringify({
+            userId: state.currentUser.id,
+            conversationId: state.conversationId,
+            plan: state.pendingTimelinePlan
+        }));
+    } catch (error) {
+        console.error("Không thể lưu bảng timeline đang chờ:", error);
+    }
+}
+
+function clearPendingTimelinePlan() {
+    try {
+        localStorage.removeItem(PENDING_TIMELINE_PLAN_KEY);
+    } catch (error) {
+        console.error("Không thể xóa bảng timeline đang chờ:", error);
+    }
+}
+
+function revivePendingTimelinePlan(value) {
+    if (Array.isArray(value)) return value.map(revivePendingTimelinePlan);
+    if (value && typeof value === "object") {
+        const out = {};
+        for (const [key, item] of Object.entries(value)) out[key] = revivePendingTimelinePlan(item);
+        return out;
+    }
+    if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(value)) {
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? value : date;
+    }
+    return value;
+}
+
+function getStoredPendingTimelinePlan() {
+    try {
+        const raw = localStorage.getItem(PENDING_TIMELINE_PLAN_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || parsed.userId !== state.currentUser?.id) return null;
+        if (parsed.conversationId !== state.conversationId) return null;
+        if (!parsed.plan || typeof parsed.plan !== "object" || !Array.isArray(parsed.plan.tasks)) return null;
+        return revivePendingTimelinePlan(parsed.plan);
+    } catch (error) {
+        return null;
+    }
+}
+
+// Hook kiểm thử (không dùng ở runtime): cho test gọi trực tiếp các hàm
+// giữ chat + đọc/ghi state.
+window.DashboardChatPersist = {
+    saveOpen: saveOpenDashboardConversation,
+    clearOpen: clearOpenDashboardConversation,
+    getStoredOpen: getStoredOpenDashboardConversationId,
+    saveDraft: saveDashboardChatDraft,
+    restoreDraft: restoreDashboardChatDraft,
+    clearDraft: clearDashboardChatDraft,
+    savePlan: savePendingTimelinePlan,
+    clearPlan: clearPendingTimelinePlan,
+    getStoredPlan: getStoredPendingTimelinePlan,
+    _state: state,
+    _DOM: DOM
+};
 
 
 /* =========================================
@@ -272,10 +444,21 @@ async function openConversation(id) {
     }
 
     state.conversationId = conversation.id;
+    saveOpenDashboardConversation();
     state.messages = conversation.messages || [];
+    // Việc 6: bảng timeline vừa lập nhưng chưa lưu — tin nhắn đã lưu trên
+    // Supabase không giữ planData nên gắn lại bảng từ localStorage vào
+    // tin nhắn AI cuối cùng, thẻ mới hiện lại như trước khi chuyển tab.
+    const storedPlan = getStoredPendingTimelinePlan();
+    if (storedPlan) {
+        state.pendingTimelinePlan = storedPlan;
+        const lastAssistant = [...state.messages].reverse().find(m => m.role === "assistant");
+        if (lastAssistant && !lastAssistant.planData) lastAssistant.planData = storedPlan;
+    }
     // Vẽ tin nhắn NGAY, không chờ tải dữ liệu sự kiện (trước đây phải chờ
     // tải xong sự kiện + danh sách sự kiện mới vẽ nên bấm mở thấy chậm/trống).
     renderAllMessages();
+    restoreDashboardChatDraft();
     setChatStatus(
         state.messages.length ? "" : "Cuộc trò chuyện này chưa có tin nhắn nào được lưu.",
         state.messages.length ? "" : "error"
@@ -631,6 +814,7 @@ function renderTimelinePlanCard(plan) {
                 initializeIcons();
 
                 state.pendingTimelinePlan = null;
+                clearPendingTimelinePlan();
 
                 // Làm mới bộ chọn sự kiện trên Dashboard
                 if (typeof initializeEventSelector === "function") {
@@ -645,6 +829,7 @@ function renderTimelinePlanCard(plan) {
             initializeIcons();
 
             state.pendingTimelinePlan = null;
+            clearPendingTimelinePlan();
 
             // Làm mới bộ chọn sự kiện trên Dashboard
             if (typeof initializeEventSelector === "function") {
@@ -1037,6 +1222,7 @@ async function sendMessage(message) {
     try {
         if (!state.conversationId) {
             state.conversationId = "conv_" + Date.now();
+            saveOpenDashboardConversation();
         }
 
         if (!window.GeminiService) {
@@ -1087,6 +1273,7 @@ async function sendMessage(message) {
                             viewPlan.deletedSummary = del;
                             detectedPlan = viewPlan;
                             state.pendingTimelinePlan = viewPlan;
+                            savePendingTimelinePlan();
                         } else {
                             result.reply += `\n\n✅ Đã xóa ${del.deletedCodes.join(", ")}${del.dependentsDeletedCodes.length ? ` (kèm các task phụ thuộc: ${del.dependentsDeletedCodes.join(", ")})` : ""}. Sự kiện hiện không còn công việc nào.`;
                         }
@@ -1100,6 +1287,7 @@ async function sendMessage(message) {
                     if (planResult.ok) {
                         detectedPlan = planResult;
                         state.pendingTimelinePlan = planResult;
+                        savePendingTimelinePlan();
                         if (planResult.filteredOut && planResult.filteredOut.length) {
                             const names = planResult.filteredOut.map(f => `"${f.name}" (${Number(f.score).toFixed(2)})`).join(", ");
                             result.reply += `\n\n⚠️ Đã lọc bỏ ${planResult.filteredOut.length} công việc không thuộc ban Multimedia (điểm < 0.1): ${names}.`;
@@ -1225,6 +1413,7 @@ function initializeChatEvents() {
         sendMessage(DOM.messageInput.value);
         DOM.messageInput.value = "";
         DOM.messageInput.style.height = "";
+        clearDashboardChatDraft();
     });
 
     DOM.messageInput.addEventListener("keydown", event => {
@@ -1236,6 +1425,7 @@ function initializeChatEvents() {
     DOM.messageInput.addEventListener("input", () => {
         DOM.messageInput.style.height = "auto";
         DOM.messageInput.style.height = `${Math.min(DOM.messageInput.scrollHeight, 120)}px`;
+        saveDashboardChatDraft();
     });
 }
 
@@ -1550,6 +1740,7 @@ function initializeCreateEventModal() {
             window.GeminiService.setActiveEventId(createdEvent.event_id);
             state.activeEvent = createdEvent;
             state.conversationId = null;
+            clearOpenDashboardConversation();
             state.messages = [];
             DOM.chatMessages.innerHTML = `
                 <div class="assistant-intro">
@@ -1866,8 +2057,20 @@ async function initializeDashboard() {
 
     // Nạp lịch sử trò chuyện đã lưu
     await loadDashboardChatHistory();
-    const conversationId = new URLSearchParams(location.search).get("conversation");
-    if (conversationId) openConversation(conversationId);
+    // Việc 6: mở lại cuộc chat đang mở dở trước khi chuyển tab (ưu tiên
+    // tham số ?conversation= trên URL; chỉ mở khi id còn trong danh sách
+    // lịch sử đã tải, nếu không còn thì xóa dấu đã lưu).
+    const conversationId = new URLSearchParams(location.search).get("conversation")
+        || getStoredOpenDashboardConversationId();
+    if (conversationId) {
+        const known = (window.GeminiService?.getSavedConversations() || [])
+            .some(conversation => conversation.id === conversationId);
+        if (known) openConversation(conversationId);
+        else clearOpenDashboardConversation();
+    }
+    // Không có cuộc nào để mở lại thì vẫn khôi phục tin đang gõ dở của
+    // cuộc chat mới (khóa "new").
+    restoreDashboardChatDraft();
 
     // Khởi tạo các sự kiện giao diện
     initializeChatEvents();
