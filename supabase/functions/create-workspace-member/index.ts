@@ -138,8 +138,8 @@ Deno.serve(async request => {
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
             throw new HttpError(400, "Email không hợp lệ.");
         }
-        if (initialPassword.length < 8 || initialPassword.length > 128) {
-            throw new HttpError(400, "Mật khẩu phải có từ 8 đến 128 ký tự.");
+        if (initialPassword.length < 6 || initialPassword.length > 128) {
+            throw new HttpError(400, "Mật khẩu phải có từ 6 đến 128 ký tự.");
         }
         if (!["member", "leader"].includes(accountRole)) {
             throw new HttpError(400, "Vai trò không hợp lệ.");

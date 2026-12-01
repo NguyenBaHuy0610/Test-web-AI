@@ -1655,11 +1655,11 @@ if (DOM.addForm) {
             !memberName ||
             memberName.length > 100 ||
             !email ||
-            initialPassword.length < 8 ||
+            initialPassword.length < 6 ||
             initialPassword.length > 128 ||
             !["member", "leader"].includes(accountRole)
         ) {
-            setInvitationFeedback("Vui lòng nhập họ tên, email hợp lệ, vai trò và mật khẩu từ 8 đến 128 ký tự.", "error");
+            setInvitationFeedback("Vui lòng nhập họ tên, email hợp lệ, vai trò và mật khẩu từ 6 đến 128 ký tự.", "error");
             return;
         }
         if (email === String(currentUser.email || "").trim().toLowerCase()) {
