@@ -535,17 +535,41 @@ function formatMessage(content) {
     safe = safe.replace(/\*(.*?)\*/g, "<em>$1</em>");
     safe = safe.replace(/`([^`]+)`/g, "<code style='background:rgba(0,0,0,0.06); padding:2px 5px; border-radius:4px; font-family:monospace;'>$1</code>");
 
-    return safe
-        .split("\n")
-        .map(line => {
-            const trimmed = line.trim();
-            if (!trimmed) return "";
-            if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
-                return `<li style="margin-left: 18px; margin-bottom: 4px;">${trimmed.substring(2)}</li>`;
+    // Bảng Markdown: các dòng liên tiếp bắt đầu bằng |, dòng thứ 2 là
+    // dòng phân cách (|---|---|). AI hay dùng bảng để liệt kê task hiện
+    // có khi hỏi giữ/chỉnh trước khi xuất timeline (Quy tắc 2) — trước
+    // đây bảng hiện thô vì formatMessage không biết vẽ bảng.
+    const lines = safe.split("\n");
+    const out = [];
+    const splitRow = line => line.trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim());
+    const isSeparator = line => {
+        const cells = splitRow(line);
+        return cells.length > 0 && cells.every(cell => /^:?-{3,}:?$/.test(cell));
+    };
+    for (let i = 0; i < lines.length; i++) {
+        const trimmed = lines[i].trim();
+        if (trimmed.startsWith("|") && i + 1 < lines.length && isSeparator(lines[i + 1])) {
+            const header = splitRow(lines[i]);
+            const rows = [];
+            let j = i + 2;
+            while (j < lines.length && lines[j].trim().startsWith("|")) {
+                rows.push(splitRow(lines[j]));
+                j++;
             }
-            return `<p style="margin-bottom: 6px;">${line}</p>`;
-        })
-        .join("");
+            const headHTML = header.map(h => `<th>${h || ""}</th>`).join("");
+            const bodyHTML = rows.map(r => `<tr>${r.map(c => `<td>${c || ""}</td>`).join("")}</tr>`).join("");
+            out.push(`<div class="md-table-wrap"><table class="md-table"><thead><tr>${headHTML}</tr></thead><tbody>${bodyHTML}</tbody></table></div>`);
+            i = j - 1;
+            continue;
+        }
+        if (!trimmed) continue;
+        if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+            out.push(`<li style="margin-left: 18px; margin-bottom: 4px;">${trimmed.substring(2)}</li>`);
+        } else {
+            out.push(`<p style="margin-bottom: 6px;">${lines[i]}</p>`);
+        }
+    }
+    return out.join("");
 }
 
 // --- Sửa trực tiếp trên bảng timeline (bản nháp, bấm đúp vào ô) ---

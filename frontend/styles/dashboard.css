@@ -1038,6 +1038,32 @@ input {
     white-space: nowrap;
 }
 
+/* Bảng Markdown trong bong bóng chat (AI liệt kê task hiện có, Quy tắc 2).
+   Bong bóng hẹp nên bảng cuộn ngang thay vì tràn. */
+.message-bubble .md-table-wrap {
+    overflow-x: auto;
+    margin: 6px 0;
+    white-space: normal;
+}
+
+.message-bubble .md-table {
+    border-collapse: collapse;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+.message-bubble .md-table th,
+.message-bubble .md-table td {
+    border: 1px solid #e2e8f0;
+    padding: 5px 8px;
+    text-align: left;
+}
+
+.message-bubble .md-table th {
+    background: #f1f5f9;
+    font-weight: 600;
+}
+
 .critical-badge {
     background: #fee2e2;
     color: #b91c1c;
