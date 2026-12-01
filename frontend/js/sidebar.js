@@ -1137,6 +1137,30 @@ async function initializeAceChatbot(container, user) {
     let requestController = null;
     let historyStorageError = "";
 
+    // Việc 9 — Dùng 1 lần là xoá hết: gợi ý ACE chỉ hiện cho tới khi
+    // người dùng dùng 1 gợi ý (bấm chip rồi gửi), sau đó xoá hẳn khỏi
+    // khung chat và không hiện lại nữa (kể cả chat mới hay tải lại trang).
+    // Cờ lưu theo từng tài khoản trong localStorage.
+    const ACE_SUGGESTIONS_USED_KEY = `mediatask_ace_suggestions_used:${user.id}`;
+    let suggestionInUse = false;
+    const aceSuggestionsUsed = () => {
+        try { return localStorage.getItem(ACE_SUGGESTIONS_USED_KEY) === "1"; } catch (_) { return false; }
+    };
+    const removeAceSuggestions = persist => {
+        messages.querySelector(".ace-chatbot-suggestions")?.remove();
+        if (persist) {
+            try { localStorage.setItem(ACE_SUGGESTIONS_USED_KEY, "1"); } catch (error) {
+                console.warn("Không thể lưu trạng thái gợi ý ACE:", error);
+            }
+        }
+    };
+    // Khôi phục khung chat ban đầu, nhưng không khôi phục gợi ý đã xoá.
+    const restoreInitialMessages = () => {
+        messages.innerHTML = initialMessages;
+        if (aceSuggestionsUsed()) removeAceSuggestions(false);
+    };
+    if (aceSuggestionsUsed()) removeAceSuggestions(false);
+
     const setStatus = message => {
         status.textContent = message;
         status.hidden = !message;
@@ -1288,7 +1312,7 @@ async function initializeAceChatbot(container, user) {
                         currentConversationId = null;
                         currentMessages.length = 0;
                         conversationHistory.length = 0;
-                        messages.innerHTML = initialMessages;
+                        restoreInitialMessages();
                     }
                     renderHistory();
                     setStatus("");
@@ -1361,7 +1385,8 @@ async function initializeAceChatbot(container, user) {
         conversationHistory.length = 0;
         currentMessages.length = 0;
         currentConversationId = null;
-        messages.innerHTML = initialMessages;
+        suggestionInUse = false;
+        restoreInitialMessages();
         input.value = "";
         input.style.height = "";
         setView("thread");
@@ -1399,6 +1424,7 @@ async function initializeAceChatbot(container, user) {
         return parts.length === 3 ? `${parts[2]}/${parts[1]}` : iso;
     };
     async function refreshAceSuggestions() {
+        if (aceSuggestionsUsed()) { removeAceSuggestions(false); return; }
         const box = messages.querySelector(".ace-chatbot-suggestions");
         if (!box || box.hidden || !user?.memberId || !window.supabaseClient) return;
         try {
@@ -1664,7 +1690,7 @@ async function initializeAceChatbot(container, user) {
             currentMessages.length = 0;
             conversationHistory.length = 0;
             localStorage.setItem(storageKey, JSON.stringify(conversations));
-            messages.innerHTML = initialMessages;
+            restoreInitialMessages();
             renderHistory();
             setView("list");
             setStatus("");
@@ -1686,6 +1712,7 @@ async function initializeAceChatbot(container, user) {
         const promptButton = event.target.closest("[data-prompt]");
         if (isSending || !promptButton || !widget.contains(promptButton)) return;
         input.value = promptButton.dataset.prompt || "";
+        suggestionInUse = true;
         setStatus("");
         input.focus();
     });
@@ -1715,7 +1742,13 @@ async function initializeAceChatbot(container, user) {
         appendMessage("user", promptText);
         currentMessages.push({ role: "user", content: promptText });
         await persistCurrentConversation();
-        messages.querySelector(".ace-chatbot-suggestions")?.setAttribute("hidden", "");
+        if (suggestionInUse) {
+            // Việc 9: dùng 1 gợi ý thì xoá hết gợi ý, không hiện lại nữa.
+            removeAceSuggestions(true);
+            suggestionInUse = false;
+        } else {
+            messages.querySelector(".ace-chatbot-suggestions")?.setAttribute("hidden", "");
+        }
         try {
             const session = (await window.supabaseClient?.auth?.getSession())?.data?.session;
             const accessToken = session?.access_token;
