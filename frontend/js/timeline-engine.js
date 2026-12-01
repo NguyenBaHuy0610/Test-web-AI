@@ -1143,6 +1143,9 @@
                         task_id: taskId,
                         role: roleName,
                         member_id: t.assignee,
+                        // Người dự phòng (ứng viên thứ 2 do planner chọn) lưu
+                        // cùng dòng để load lại vẫn còn; NULL khi không có.
+                        backup_member_id: t.backup || null,
                         assignment_state: "assigned",
                         is_done: false
                     });

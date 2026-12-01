@@ -419,7 +419,7 @@
         package_deadline_date, package_deadline_time, package_deadline_at,
         posted_on_main_page, post_method, is_cancelled, post_done
       `),
-      state.db.from("task_assignments").select("task_id, role, assignment_state, member_id, is_done"),
+      state.db.from("task_assignments").select("task_id, role, assignment_state, member_id, backup_member_id, is_done"),
       state.db.from("members").select("member_id, member_label, email, member_roles(role)"),
       state.db.from("events").select("event_id, is_completed, workspace_id"),
       workspaceMembersQuery
@@ -621,13 +621,14 @@
       dom.tbody.innerHTML = rows.map(task => {
         const roles = [...new Set(task.assignments.map(a => a.role).filter(Boolean))];
         const members = [...new Set(task.assignments.map(a => a.member_id).filter(Boolean))];
+        const backups = [...new Set(task.assignments.map(a => a.backup_member_id).filter(Boolean))];
         const lateBy = overdueDays(task);
         return `
           <tr class="task-row${lateBy ? " task-row-overdue" : ""}" data-task-id="${esc(task.task_id)}" tabindex="0">
             <td class="task-name-cell">${esc(task.task_title || task.submission_label || task.task_id)}<small class="task-row-meta">${esc(task.task_no ? `#${task.task_no} · ` : "")}${esc(task.submission_label || task.task_id)}</small></td>
             <td>${esc([task.event_id, task.task_type].filter(Boolean).join(" · ") || "—")}</td>
             <td>${roles.length ? roles.map(r => `<span class="group-chip">${esc(r)}</span>`).join(" ") : "—"}</td>
-            <td>${members.length ? members.map(id => esc(memberLabel(id))).join(", ") : "Chưa phân công"}</td>
+            <td>${members.length ? members.map(id => esc(memberLabel(id))).join(", ") : "Chưa phân công"}${backups.length ? `<br><small style="color:#64748b;">(Dự phòng: ${backups.map(id => esc(memberLabel(id))).join(", ")})</small>` : ""}</td>
             <td>${esc(onAir(task))}</td>
             <td><span class="deadline-cell"><span>${esc(deadline(task))}</span>${lateBy ? `<span class="overdue-badge">Trễ hạn · ${lateBy} ngày</span>` : ""}</span></td>
             <td>${esc(publicationStatus(task))}</td>
@@ -665,6 +666,7 @@
     const assignments = task.assignments || [];
     const roles = [...new Set(assignments.map(a => a.role).filter(Boolean))];
     const members = [...new Set(assignments.map(a => a.member_id).filter(Boolean))];
+    const backups = [...new Set(assignments.map(a => a.backup_member_id).filter(Boolean))];
     const dependencies = taskDependencies(task);
     const dependenciesHTML = dependencies.length
       ? `<ul class="dependency-list">${dependencies.map(dependency => {
@@ -696,7 +698,7 @@
         return `<li class="assignee-contact">
           <span class="assignee-contact-info">
             <strong>${esc(memberLabel(assignment.member_id))}</strong>
-            <small>${esc(assignment.role || "Thành viên")}</small>
+            <small>${esc(assignment.role || "Thành viên")}${assignment.backup_member_id ? ` · Dự phòng: ${esc(memberLabel(assignment.backup_member_id))}` : ""}</small>
           </span>
           ${statusHTML(status)}
           ${contact}
@@ -737,7 +739,7 @@
         <div class="meta-item"><span>Nhãn nộp bài</span><strong>${esc(task.submission_label || "—")}</strong></div>
         <div class="meta-item"><span>Loại công việc</span><strong>${esc(task.task_type || "—")}</strong></div>
         <div class="meta-item"><span>Vai trò</span><strong>${roles.length ? roles.map(esc).join(", ") : "—"}</strong></div>
-        <div class="meta-item"><span>Người thực hiện</span><strong>${members.length ? members.map(id => esc(memberLabel(id))).join(", ") : "Chưa phân công"}</strong></div>
+        <div class="meta-item"><span>Người thực hiện</span><strong>${members.length ? members.map(id => esc(memberLabel(id))).join(", ") : "Chưa phân công"}${backups.length ? ` (Dự phòng: ${backups.map(id => esc(memberLabel(id))).join(", ")})` : ""}</strong></div>
         <div class="meta-item"><span>Deadline</span><strong>${esc(deadline(task))}</strong></div>
         <div class="meta-item"><span>Ngày lên sóng</span><strong>${esc(onAir(task))}</strong></div>
         <div class="meta-item"><span>Đăng trên trang chính</span><strong>${task.posted_on_main_page == null ? "Chưa rõ" : task.posted_on_main_page ? "Có" : "Không"}</strong></div>
@@ -749,7 +751,7 @@
         <h4>Phân công theo vai trò</h4>
         ${assignments.length ? `<div class="assignment-list">${assignments.map(a => `
           <div class="attachment-item assignment-item">
-            <span><strong>${esc(a.role)}</strong><small>${esc(memberLabel(a.member_id))} · ${STATUS[assignmentStatus(a)]}${a.assignment_state ? ` · ${esc(a.assignment_state)}` : ""}</small></span>
+            <span><strong>${esc(a.role)}</strong><small>${esc(memberLabel(a.member_id))} · ${STATUS[assignmentStatus(a)]}${a.assignment_state ? ` · ${esc(a.assignment_state)}` : ""}${a.backup_member_id ? ` · Dự phòng: ${esc(memberLabel(a.backup_member_id))}` : ""}</small></span>
           </div>`).join("")}</div>` : `<p class="attachment-empty">Công việc chưa có phân công.</p>`}
       </section>
       <section class="detail-section task-comments-section" id="taskListCommentsSection"></section>`;
