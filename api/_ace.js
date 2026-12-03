@@ -304,8 +304,38 @@ function validateAceAction(action, ctx) {
   return { ok: true, action: clean }; // complete_task, delete_task
 }
 
-async function buildTaskContext(user, token, membership, env) {
-  const cached = contextCache.get(user.id);
+// Chọn sự kiện hiện tại cho ACE. DB hiện không chuyển status sang "active"
+// (mọi sự kiện đều là draft, chỉ is_completed đổi khi xong), nên không đòi
+// status === "active" nữa: ưu tiên sự kiện người dùng đang chọn trên giao
+// diện, rồi sự kiện active (nếu có), rồi sự kiện chưa hoàn thành có khoảng
+// on-air chứa hôm nay / gần hôm nay nhất.
+function pickCurrentEvent(events, preferredEventId) {
+  const available = (events || []).filter(e => e.is_completed !== true);
+  if (!available.length) return null;
+  if (preferredEventId) {
+    const chosen = available.find(e => String(e.event_id) === String(preferredEventId));
+    if (chosen) return chosen;
+  }
+  const active = available.find(e => e.status === "active");
+  if (active) return active;
+  const today = todayVN();
+  const byDate = available.find(e =>
+    e.first_on_air_date && e.last_on_air_date && today >= e.first_on_air_date && today <= e.last_on_air_date);
+  if (byDate) return byDate;
+  const started = available
+    .filter(e => e.first_on_air_date && e.first_on_air_date <= today)
+    .sort((a, b) => String(b.first_on_air_date).localeCompare(String(a.first_on_air_date)));
+  if (started.length) return started[0];
+  const upcoming = available
+    .filter(e => e.first_on_air_date && e.first_on_air_date > today)
+    .sort((a, b) => String(a.first_on_air_date).localeCompare(String(b.first_on_air_date)));
+  if (upcoming.length) return upcoming[0];
+  return available[available.length - 1];
+}
+
+async function buildTaskContext(user, token, membership, env, preferredEventId) {
+  const cacheKey = `${user.id}|${preferredEventId || ""}`;
+  const cached = contextCache.get(cacheKey);
   if (cached && Date.now() - cached.at < CONTEXT_TTL_MS) return cached.ctx;
 
   // Đọc chi tiết sự kiện: thể loại, mô tả, ngày on-air chính, số công việc.
@@ -321,7 +351,7 @@ async function buildTaskContext(user, token, membership, env) {
       "events?select=event_id,event_label,event_category,category_note,n_tasks,status,is_completed,first_on_air_date,last_on_air_date&order=event_id.asc",
       token, env);
   }
-  const event = (events || []).find(e => e.status === "active" && e.is_completed !== true);
+  const event = pickCurrentEvent(events, preferredEventId);
   const isLeader = membership.role === "leader";
   let text;
   let visible = [];
@@ -406,7 +436,7 @@ async function buildTaskContext(user, token, membership, env) {
       assignees: (byTask.get(t.task_id) || []).map(a => String(a.member_id))
     }))
   };
-  contextCache.set(user.id, { at: Date.now(), ctx });
+  contextCache.set(cacheKey, { at: Date.now(), ctx });
   if (contextCache.size > 2000) contextCache.delete(contextCache.keys().next().value);
   return ctx;
 }
@@ -439,10 +469,12 @@ function retryableStatus(status, message) {
 }
 
 // Gemini: thử lần lượt các model, tự chuyển model khi hết quota/quá tải.
-async function callGemini(messages, system, env, { preferred, temperature = 0.4, maxTokens = 700, images = [] } = {}) {
+async function callGemini(messages, system, env, { preferred, temperature = 0.4, maxTokens = 700, images = [], attemptTimeoutMs, maxAttempts, startIndex = 0 } = {}) {
   const key = env.GEMINI_API_KEY;
   if (!key) throw new Error("Chưa cấu hình GEMINI_API_KEY");
-  const list = [...new Set([preferred, ...GEMINI_MODELS].filter(Boolean))];
+  const fullList = [...new Set([preferred, ...GEMINI_MODELS].filter(Boolean))];
+  const list = fullList.slice(startIndex, maxAttempts ? startIndex + maxAttempts : undefined);
+  if (!list.length) throw new Error("Không còn model Gemini nào để thử");
   let lastError = null;
   for (const model of list) {
     const gen = tracing.generation("gemini-generate", {
@@ -458,7 +490,7 @@ async function callGemini(messages, system, env, { preferred, temperature = 0.4,
         {
           method: "POST",
           headers: { "Content-Type": "application/json; charset=utf-8", "x-goog-api-key": key },
-          signal: AbortSignal.timeout(aiTimeoutMs(env)),
+          signal: AbortSignal.timeout(attemptTimeoutMs || aiTimeoutMs(env)),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: system }] },
             generationConfig: { temperature, maxOutputTokens: maxTokens },
@@ -615,7 +647,8 @@ async function handleAceChat({ authHeader, body, env }) {
           let contextLoaded = true;
           try {
             const membership = await getMembership(user, token, env);
-            actionCtx = await buildTaskContext(user, token, membership, env);
+            const preferredEventId = String(body?.context?.eventId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+            actionCtx = await buildTaskContext(user, token, membership, env, preferredEventId);
             taskContext = actionCtx.text;
           } catch (contextError) {
             contextLoaded = false;
@@ -625,15 +658,30 @@ async function handleAceChat({ authHeader, body, env }) {
           const system = buildSystemPrompt(body?.context, taskContext);
 
           let aiResult;
+          // Gemini quá tải ("high demand") từng làm ACE chờ 44 giây vì thử
+          // lần lượt 4 model. Nay ACE chỉ thử 1 model Gemini đầu tiên với
+          // giới hạn 15 giây, lỗi thì qua Groq ngay; Groq cũng lỗi mới quay
+          // lại các model Gemini còn lại (mỗi model tối đa 20 giây).
+          const firstTimeoutMs = Number(env.ACE_GEMINI_FIRST_TIMEOUT_MS) || 15000;
+          const restTimeoutMs = Number(env.ACE_GEMINI_REST_TIMEOUT_MS) || 20000;
           try {
-            aiResult = await callGemini(messages, system, env, { preferred: env.GEMINI_ACE_MODEL });
+            aiResult = await callGemini(messages, system, env, {
+              preferred: env.GEMINI_ACE_MODEL, maxAttempts: 1, attemptTimeoutMs: firstTimeoutMs
+            });
           } catch (geminiError) {
             console.error("[ACE] Gemini lỗi:", geminiError.message);
             try {
               aiResult = await callGroq(messages, system, env, { temperature: 0.4, maxTokens: 700, key: env.GROQ_ACE_API_KEY || env.GROQ_API_KEY });
             } catch (groqError) {
               console.error("[ACE] Groq dự phòng lỗi:", groqError.message);
-              throw bad(503, "ACE tạm thời chưa kết nối được AI. Vui lòng thử lại sau.");
+              try {
+                aiResult = await callGemini(messages, system, env, {
+                  preferred: env.GEMINI_ACE_MODEL, startIndex: 1, attemptTimeoutMs: restTimeoutMs
+                });
+              } catch (restError) {
+                console.error("[ACE] Gemini còn lại lỗi:", restError.message);
+                throw bad(503, "ACE tạm thời chưa kết nối được AI. Vui lòng thử lại sau.");
+              }
             }
           }
           const reply = aiResult.text;

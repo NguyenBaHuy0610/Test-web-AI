@@ -34,7 +34,7 @@ if (scenario !== "disabled" && scenario !== "localenv") {
   process.env.LANGFUSE_SECRET_KEY = "sk-lf-test-secret";
   process.env.LANGFUSE_BASE_URL = `http://127.0.0.1:${port}`;
 }
-if (scenario === "timeout") process.env.AI_FETCH_TIMEOUT_MS = "150";
+if (scenario === "timeout") { process.env.AI_FETCH_TIMEOUT_MS = "150"; process.env.ACE_GEMINI_FIRST_TIMEOUT_MS = "150"; process.env.ACE_GEMINI_REST_TIMEOUT_MS = "150"; }
 
 // --- Giả lập fetch cho Supabase/Gemini/Groq (OTLP dùng http thật, không qua fetch) ---
 const realFetch = globalThis.fetch;
@@ -48,8 +48,15 @@ globalThis.fetch = async (url, options = {}) => {
     return json(200, { id: token || "user-1", app_metadata: {} });
   }
   if (u.includes("team_members")) return json(200, [{ member_id: "M1", account_role: "leader" }]);
-  if (u.includes("events?")) return json(200, [{ event_id: "EVT1", event_label: "Sự kiện test", status: "active", is_completed: false, n_tasks: 1 }]);
-  if (u.includes("tasks?")) return json(200, [{ task_id: "T_1", task_no: 1, task_title: "Banner", status: "in_progress", progress: 10 }]);
+  if (u.includes("events?")) return json(200, [
+    { event_id: "EVT_OLD", event_label: "Sự kiện cũ", status: "draft", is_completed: true, n_tasks: 1, first_on_air_date: "2026-11-01", last_on_air_date: "2026-11-02" },
+    { event_id: "EVT1", event_label: "Sự kiện test", status: "draft", is_completed: false, n_tasks: 1, first_on_air_date: "2026-11-28", last_on_air_date: "2026-12-01" },
+    { event_id: "EVT2", event_label: "Sự kiện sắp tới", status: "draft", is_completed: false, n_tasks: 1, first_on_air_date: "2026-12-20", last_on_air_date: "2026-12-21" },
+  ]);
+  if (u.includes("tasks?")) {
+    if (u.includes("event_id=eq.EVT2")) return json(200, [{ task_id: "T_2", task_no: 1, task_title: "Poster", status: "in_progress", progress: 0 }]);
+    return json(200, [{ task_id: "T_1", task_no: 1, task_title: "Banner", status: "in_progress", progress: 10 }]);
+  }
   if (u.includes("task_assignments")) return json(200, [{ task_id: "T_1", member_id: "M1", assignment_state: "assigned", role: "designer" }]);
   if (u.includes("members?")) return json(200, [{ member_id: "M1", member_label: "Anh" }]);
   if (u.includes("generativelanguage.googleapis.com")) {
@@ -108,6 +115,15 @@ if (scenario === "main") {
   check("OTLP chứa actionOutcome valid", otlpBody().includes("valid"));
   check("OTLP không chứa secret key Langfuse", !otlpBody().includes("sk-lf-test-secret"));
   check("OTLP không chứa Gemini key", !otlpBody().includes("test-gemini-key"));
+
+  // 1b. Sự kiện draft (DB không có status active) vẫn được chọn; context.eventId
+  // trỏ sang EVT2 thì task T_1 của EVT1 không còn hợp lệ nữa.
+  const r1b = await handleAceChat({
+    authHeader: "Bearer user-1",
+    body: { messages: [{ role: "user", content: "Cập nhật task Banner lên 50%" }], context: { name: "Anh", role: "leader", page: "dashboard", eventId: "EVT2" } },
+    env: process.env,
+  });
+  check("ACE theo sự kiện đang chọn EVT2: action T_1 bị từ chối", r1b.status === 200 && r1b.body.action === null && r1b.body.reply.includes("Không thực hiện được"));
 
   // 2. ACE: Gemini sập hết -> Groq dự phòng
   geminiMode = "down";

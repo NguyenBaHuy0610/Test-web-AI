@@ -1766,7 +1766,10 @@ async function initializeAceChatbot(container, user) {
                     context: {
                         name: user.name || "",
                         role: user.role || "",
-                        page: document.body?.dataset?.page || ""
+                        page: document.body?.dataset?.page || "",
+                        // Sự kiện đang chọn trên giao diện để ACE trả lời đúng sự kiện đó.
+                        eventId: window.GeminiService?.getActiveEventId?.() ||
+                            localStorage.getItem("mediatask_active_event_id") || ""
                     }
                 }),
                 signal: controller.signal
