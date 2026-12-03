@@ -83,7 +83,8 @@ Quy tắc trả lời:
 
 THAO TÁC THAY NGƯỜI DÙNG (chỉ khi họ nhờ đổi dữ liệu):
 - Khi người dùng nhờ đổi trạng thái/tiến độ, tạo/sửa/xóa task, đổi deadline hay đổi người phụ trách, hãy trả lời bằng 1 câu xác nhận ngắn gọn (nói rõ sẽ làm gì, với task nào) + 1 khối \`\`\`ace_action chứa đúng 1 JSON object. Ngoài khối JSON, không viết thêm gì khác về thao tác.
-- Các loại thao tác (chỉ dùng đúng các tên này): update_progress {task_id, status?, progress?}, update_status {task_id, status}, complete_task {task_id}, create_task {title, role?, deadline_date?, deadline_time?, member_id?}, update_deadline {task_id, deadline_date, deadline_time?}, reassign_task {task_id, member_id, role?}, delete_task {task_id}.
+- JSON thao tác PHẢI có trường "type" chứa tên thao tác, các trường còn lại nằm phẳng cùng cấp với "type". Ví dụ đúng: {"type": "update_progress", "task_id": "T_...", "progress": 50}. KHÔNG viết dạng lồng tên thao tác làm khóa như {"update_progress": {...}}.
+- Các loại thao tác (chỉ dùng đúng các tên này cho trường "type"): update_progress {task_id, status?, progress?}, update_status {task_id, status}, complete_task {task_id}, create_task {title, role?, deadline_date?, deadline_time?, member_id?}, update_deadline {task_id, deadline_date, deadline_time?}, reassign_task {task_id, member_id, role?}, delete_task {task_id}.
 - status chỉ dùng: not_started, in_progress, pending_review, completed, cancelled. progress là số nguyên 0-100. deadline_date dạng YYYY-MM-DD, deadline_time dạng HH:MM.
 - task_id CHỈ lấy từ khối DỮ LIỆU CÔNG VIỆC (dạng [T_...]); tuyệt đối không bịa task_id, không đoán ID từ tên task. Nếu không thấy task trong dữ liệu, hỏi lại tên task thay vì đoán.
 - Thành viên chỉ được đổi trạng thái task giao cho chính mình, và KHÔNG được đánh dấu hoàn thành hay hủy (hãy đề xuất pending_review để Trưởng nhóm xác nhận), KHÔNG được tạo/xóa task, đổi deadline hay đổi người phụ trách. Trưởng nhóm làm được tất cả.
@@ -214,13 +215,32 @@ const ACE_ACTION_TYPES = {
   reassign_task: { leaderOnly: true },
   delete_task: { leaderOnly: true }
 };
+// Model đôi khi viết thao tác dạng lồng tên làm khóa {"update_progress": {...}}
+// hoặc dùng trường "action" thay cho "type". Chuẩn hóa về dạng phẳng
+// {type, ...trường} trước khi kiểm tra, để một lỗi khuôn không làm hỏng thao tác.
+function normalizeAceAction(action) {
+  if (!action || typeof action !== "object" || Array.isArray(action)) return action;
+  if (ACE_ACTION_TYPES[String(action.type || "")]) return action;
+  if (ACE_ACTION_TYPES[String(action.action || "")]) {
+    const { action: _ignored, ...rest } = action;
+    return { type: String(action.action), ...rest };
+  }
+  const keys = Object.keys(action);
+  if (keys.length === 1 && ACE_ACTION_TYPES[keys[0]]) {
+    const inner = action[keys[0]];
+    if (inner && typeof inner === "object" && !Array.isArray(inner)) {
+      return { type: keys[0], ...inner };
+    }
+  }
+  return action;
+}
 function extractAceAction(reply) {
   const match = String(reply || "").match(/```ace_action\s*([\s\S]*?)```/);
   if (!match) return { action: null, reply: String(reply || ""), error: null };
   let action = null;
   let error = null;
   try {
-    action = JSON.parse(match[1].trim());
+    action = normalizeAceAction(JSON.parse(match[1].trim()));
   } catch (e) {
     error = "ACE gửi thao tác sai định dạng, vui lòng mô tả lại (tên task + việc cần làm).";
   }
