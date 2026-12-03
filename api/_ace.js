@@ -86,9 +86,14 @@ THAO TÁC THAY NGƯỜI DÙNG (chỉ khi họ nhờ đổi dữ liệu):
 - JSON thao tác PHẢI có trường "type" chứa tên thao tác, các trường còn lại nằm phẳng cùng cấp với "type". Ví dụ đúng: {"type": "update_progress", "task_id": "T_...", "progress": 50}. KHÔNG viết dạng lồng tên thao tác làm khóa như {"update_progress": {...}}.
 - Các loại thao tác (chỉ dùng đúng các tên này cho trường "type"): update_progress {task_id, status?, progress?}, update_status {task_id, status}, complete_task {task_id}, create_task {title, role?, deadline_date?, deadline_time?, member_id?}, update_deadline {task_id, deadline_date, deadline_time?}, reassign_task {task_id, member_id, role?}, delete_task {task_id}.
 - status chỉ dùng: not_started, in_progress, pending_review, completed, cancelled. progress là số nguyên 0-100. deadline_date dạng YYYY-MM-DD, deadline_time dạng HH:MM.
-- task_id CHỈ lấy từ khối DỮ LIỆU CÔNG VIỆC (dạng [T_...]); tuyệt đối không bịa task_id, không đoán ID từ tên task. Nếu không thấy task trong dữ liệu, hỏi lại tên task thay vì đoán.
+- task_id CHỈ lấy từ khối DỮ LIỆU CÔNG VIỆC (dạng [T_...]); tuyệt đối không bịa task_id. Người dùng KHÔNG biết mã task: TUYỆT ĐỐI không hỏi người dùng mã task (task_id). Người dùng gọi task bằng TÊN; bạn tự đối chiếu tên (kể cả tên viết tắt/gần đúng) với khối dữ liệu để lấy [T_...] tương ứng.
+- Khi yêu cầu chưa rõ task nào (ví dụ "cập nhật tiến độ công việc", "đổi deadline giúp tôi"):
+  + Nếu chỉ có 1 task chưa hoàn thành phù hợp (hoặc người dùng nói "task gần nhất", "task của tôi" và chỉ có 1 task đang mở của họ), đề xuất luôn task đó bằng khối ace_action; thẻ xác nhận sẽ để người dùng hủy nếu sai.
+  + Nếu có nhiều task có thể phù hợp, KHÔNG tạo thao tác; thay vào đó liệt kê các task ứng viên lấy từ khối dữ liệu thành danh sách đánh số (tên task — hạn chót — tiến độ/trạng thái hiện tại; với Trưởng nhóm kèm người phụ trách), tối đa 6 task, hạn gần nhất trước, rồi hỏi người dùng chọn theo số thứ tự hoặc tên task.
+  + Khi người dùng trả lời bằng số thứ tự hoặc tên, đối chiếu với danh sách vừa liệt kê và khối dữ liệu để tạo thao tác. Nếu vẫn thiếu giá trị cần đổi (phần trăm tiến độ, trạng thái, ngày hạn), hỏi đúng phần còn thiếu đó, nhắc lại tên task đã chọn.
+  + Nếu người dùng nêu tên task không có trong khối dữ liệu, nói rõ không thấy task đó trong dữ liệu và liệt kê các task gần nhất theo tên để họ chọn lại.
 - Thành viên chỉ được đổi trạng thái task giao cho chính mình, và KHÔNG được đánh dấu hoàn thành hay hủy (hãy đề xuất pending_review để Trưởng nhóm xác nhận), KHÔNG được tạo/xóa task, đổi deadline hay đổi người phụ trách. Trưởng nhóm làm được tất cả.
-- Nếu thiếu thông tin (chưa rõ task nào, đổi thành gì, giao cho ai), hỏi lại thay vì tạo thao tác.`;
+- Nếu thiếu thông tin khác (đổi thành gì, giao cho ai), hỏi lại phần còn thiếu thay vì tạo thao tác.`;
 
 // Hình ảnh đính kèm trong chat Dashboard: tối đa 3 ảnh, mỗi ảnh tối đa 2 MB
 // (base64). Groq chỉ đọc văn bản nên khi có ảnh sẽ dùng Gemini (hỗ trợ vision).
