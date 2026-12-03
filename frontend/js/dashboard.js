@@ -807,6 +807,34 @@ function renderTimelinePlanCard(plan) {
 
     const saveBtn = card.querySelector(".btn-confirm-save");
     const statusMsg = card.querySelector(".save-status-msg");
+
+    // Ghi nhận kết quả lưu kế hoạch vào Langfuse (đo chất lượng timeline);
+    // lỗi ở bước này không được ảnh hưởng luồng lưu chính.
+    const reportPlanSaved = async (result, assignedCount, unassignedCount) => {
+        try {
+            const { data: sessionData } = await window.supabaseClient.auth.getSession();
+            const token = sessionData?.session?.access_token;
+            if (!token) return;
+            await fetch("/api/trace-event", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json; charset=utf-8",
+                    "Authorization": `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    event: "plan_saved",
+                    conversationId: state.conversationId || "",
+                    eventId: result.event_id || "",
+                    tasksSaved: result.task_count || 0,
+                    assigned: assignedCount || 0,
+                    unassigned: unassignedCount || 0,
+                    assignmentError: Boolean(result.assignmentError)
+                })
+            });
+        } catch (err) {
+            console.warn("[Trace] Không ghi nhận được kết quả lưu:", err);
+        }
+    };
     card.querySelector("table.timeline-table")?.addEventListener("dblclick", event => {
         const cell = event.target.closest("td.tl-editable");
         if (!cell) return;
@@ -828,6 +856,7 @@ function renderTimelinePlanCard(plan) {
             const result = await window.TimelineEngine.savePlanToSupabase(plan);
             const assignedCount = result.assigned_count ?? result.task_count;
             const unassignedCount = result.unassigned_count ?? 0;
+            reportPlanSaved(result, assignedCount, unassignedCount);
             if (result.assignmentError) {
                 // Task đã lưu, phân công chưa lưu: báo rõ, KHÔNG hiện "thành công".
                 // Không cho bấm lưu lại ở đây vì lưu lại sẽ chèn trùng task.
@@ -1257,7 +1286,7 @@ async function sendMessage(message) {
         const targetEventId = state.activeEvent?.event_id || null;
         const result = await window.GeminiService.sendMessage(
             content, state.messages, targetEventId,
-            images.length ? { images } : {}
+            { ...(images.length ? { images } : {}), conversationId: state.conversationId || "" }
         );
 
         // Xóa hiệu ứng đang nhập

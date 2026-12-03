@@ -755,6 +755,34 @@ async function handleAceChat({ authHeader, body, env }) {
 // Khung "Trợ lý AI lập timeline" ở Dashboard: CHỈ Trưởng nhóm. Groq chính, Gemini dự phòng.
 // (Thành viên dùng ACE chạy bằng Gemini; giao diện cũng ẩn khung này với thành viên.)
 // body: { system: "chỉ dẫn + dữ liệu sự kiện do trang dashboard dựng", messages: [{role, content}] }
+// Đánh giá chất lượng câu trả lời timeline phía server (chỉ để đo, không đổi
+// hành vi): nhận diện khối timeline_data như frontend (fence timeline_data/
+// json/trần), thử parse JSON, đếm task. Kết quả vào metadata Langfuse.
+function analyzeTimelineReply(text) {
+  const reply = String(text || "");
+  const result = { timelineOutcome: "none", timelineMode: "", taskCount: 0, replyChars: reply.length };
+  const fencePattern = /```\s*(?:timeline_data|json)?\s*([\s\S]*?)(?:```|$)/g;
+  let sawJsonLike = false;
+  let match;
+  while ((match = fencePattern.exec(reply)) !== null) {
+    const inner = (match[1] || "").trim();
+    if (!inner.startsWith("{")) continue;
+    sawJsonLike = true;
+    try {
+      const parsed = JSON.parse(inner.replace(/,\s*([}\]])/g, "$1"));
+      const tasks = Array.isArray(parsed.tasks) ? parsed.tasks : [];
+      result.timelineOutcome = "valid";
+      result.timelineMode = typeof parsed.mode === "string" ? parsed.mode.slice(0, 20) : "";
+      result.taskCount = tasks.length;
+      return result;
+    } catch (e) {
+      // thử khối tiếp theo
+    }
+  }
+  if (sawJsonLike) result.timelineOutcome = "parse_error";
+  return result;
+}
+
 async function handleTimelineChat({ authHeader, body, env }) {
   try {
     const { user, token } = await verifyUser(authHeader, env);
@@ -777,11 +805,16 @@ async function handleTimelineChat({ authHeader, body, env }) {
     checkRateLimit(user.id, "timeline");
     tracing.configure(env);
 
+    const conversationId = String(body.context?.conversationId || "")
+      .replace(/[^A-Za-z0-9_-]/g, "")
+      .slice(0, 80);
+
     try {
       return await tracing.withTrace(
         "timeline-chat",
         {
           userId: user.id,
+          sessionId: conversationId || undefined,
           tags: ["timeline"],
           input: lastUserContent(messages),
           metadata: {
@@ -817,7 +850,11 @@ async function handleTimelineChat({ authHeader, body, env }) {
           }
           span.update({
             output: aiResult.text,
-            metadata: { provider: aiResult.provider, model: aiResult.model }
+            metadata: {
+              provider: aiResult.provider,
+              model: aiResult.model,
+              ...analyzeTimelineReply(aiResult.text)
+            }
           });
           return { status: 200, body: { reply: aiResult.text, provider: aiResult.provider } };
         }
@@ -830,4 +867,56 @@ async function handleTimelineChat({ authHeader, body, env }) {
   }
 }
 
-module.exports = { handleAceChat, handleTimelineChat };
+// Ghi nhận sự kiện kết quả từ frontend (vd đã lưu kế hoạch timeline) vào
+// Langfuse để nối với trace timeline-chat qua sessionId = conversationId.
+// Chỉ nhận sự kiện trong danh sách trắng, số liệu bị kẹp trong khoảng hợp lệ;
+// không ghi DB, không ảnh hưởng luồng chính.
+const TRACE_EVENT_NAMES = { plan_saved: "plan-saved" };
+
+async function handleTraceEvent({ authHeader, body, env }) {
+  try {
+    const { user } = await verifyUser(authHeader, env);
+    checkRateLimit(user.id, "trace-event");
+    tracing.configure(env);
+
+    const eventName = TRACE_EVENT_NAMES[String(body?.event || "")];
+    if (!eventName) throw bad(400, "Sự kiện không hợp lệ.");
+
+    const clampInt = (value, max) => {
+      const n = Number.parseInt(value, 10);
+      return Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : 0;
+    };
+    const conversationId = String(body?.conversationId || "")
+      .replace(/[^A-Za-z0-9_-]/g, "")
+      .slice(0, 80);
+    const eventId = String(body?.eventId || "")
+      .replace(/[^A-Za-z0-9_-]/g, "")
+      .slice(0, 64);
+
+    try {
+      await tracing.withTrace(
+        eventName,
+        {
+          userId: user.id,
+          sessionId: conversationId || undefined,
+          tags: ["timeline", "outcome"],
+          metadata: {
+            eventId,
+            tasksSaved: clampInt(body?.tasksSaved, 10000),
+            assigned: clampInt(body?.assigned, 10000),
+            unassigned: clampInt(body?.unassigned, 10000),
+            assignmentError: body?.assignmentError === true
+          }
+        },
+        async () => {}
+      );
+    } finally {
+      await tracing.flush();
+    }
+    return { status: 200, body: { ok: true } };
+  } catch (error) {
+    return toErrorResult(error, "TraceEvent");
+  }
+}
+
+module.exports = { handleAceChat, handleTimelineChat, handleTraceEvent };

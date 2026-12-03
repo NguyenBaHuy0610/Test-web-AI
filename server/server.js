@@ -6,7 +6,7 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const WEB = path.join(ROOT, "frontend");
 const ALGO = path.join(ROOT, "algorithm");
-const { handleAceChat, handleTimelineChat } = require("../api/_ace");
+const { handleAceChat, handleTimelineChat, handleTraceEvent } = require("../api/_ace");
 
 function loadEnv(file) {
   const env = {};
@@ -33,7 +33,7 @@ const server = http.createServer((req, res) => {
   // API AI: key chỉ nằm ở server (.env), không đưa ra trình duyệt
   //  - /api/ace-chat      -> Gemini (chatbot ACE)
   //  - /api/timeline-chat -> Groq   (tạo timeline sự kiện)
-  const aiHandlers = { "/api/ace-chat": handleAceChat, "/api/timeline-chat": handleTimelineChat };
+  const aiHandlers = { "/api/ace-chat": handleAceChat, "/api/timeline-chat": handleTimelineChat, "/api/trace-event": handleTraceEvent };
   if (aiHandlers[urlPath]) {
     if (req.method !== "POST") { res.writeHead(405, { Allow: "POST" }); return res.end(); }
     let raw = "";

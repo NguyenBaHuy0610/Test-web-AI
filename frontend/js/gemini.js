@@ -479,6 +479,7 @@
                 body: JSON.stringify({
                     system: systemInstruction,
                     messages,
+                    context: { conversationId: options.conversationId || "" },
                     ...(options.images?.length ? { images: options.images } : {})
                 })
             });

@@ -76,8 +76,13 @@ globalThis.fetch = async (url, options = {}) => {
     });
   }
   if (u.includes("api.groq.com")) {
+    const payload = JSON.parse(options.body || "{}");
+    const sysText = (payload.messages || []).map((m) => m.content || "").join(" ");
+    const content = sysText.includes("Bạn là trợ lý lập timeline.")
+      ? "Đã lập timeline cho sự kiện.\n```timeline_data\n{\"mode\":\"create\",\"plan_start\":\"2026-12-04 07:00:00\",\"event_start\":\"2026-12-10 09:00:00\",\"event_end\":\"2026-12-10 17:00:00\",\"tasks\":[{\"id\":\"t1\",\"name\":\"Banner\",\"duration\":24,\"roles\":[\"design\"],\"depends_on\":[],\"complexity\":1,\"start\":\"creation\",\"on_air\":\"2026-12-09 09:00:00\"},{\"id\":\"t2\",\"name\":\"Bài recap\",\"duration\":12,\"roles\":[\"content\"],\"depends_on\":[\"t1\"],\"complexity\":2,\"start\":\"event\"}]}\n```"
+      : "Timeline mẫu: 1. Banner (Designer), hạn 2026-12-10.";
     return json(200, {
-      choices: [{ message: { content: "Timeline mẫu: 1. Banner (Designer), hạn 2026-12-10." } }],
+      choices: [{ message: { content } }],
       usage: { prompt_tokens: 200, completion_tokens: 80, total_tokens: 280 },
     });
   }
@@ -86,7 +91,7 @@ globalThis.fetch = async (url, options = {}) => {
 
 const { createRequire } = await import("node:module");
 const require = createRequire(import.meta.url);
-const { handleAceChat, handleTimelineChat } = require("../api/_ace.js");
+const { handleAceChat, handleTimelineChat, handleTraceEvent } = require("../api/_ace.js");
 
 let passed = 0;
 let failed = 0;
@@ -142,11 +147,28 @@ if (scenario === "main") {
   geminiMode = "success";
   const r3 = await handleTimelineChat({
     authHeader: "Bearer user-3",
-    body: { system: "Bạn là trợ lý lập timeline.", messages: [{ role: "user", content: "Lập timeline cho sự kiện" }] },
+    body: { system: "Bạn là trợ lý lập timeline.", messages: [{ role: "user", content: "Lập timeline cho sự kiện" }], context: { conversationId: "conv_test123" } },
     env: process.env,
   });
   check("Timeline 200 provider groq", r3.status === 200 && r3.body.provider === "groq");
   check("OTLP chứa trace timeline-chat", otlpBody().includes("timeline-chat"));
+  check("OTLP timelineOutcome valid + taskCount 2", otlpBody().includes("timelineOutcome") && otlpBody().includes("valid") && otlpBody().includes("taskCount"));
+  check("OTLP timeline gắn session conv_test123", otlpBody().includes("conv_test123"));
+
+  // 4. Trace-event: frontend báo đã lưu kế hoạch
+  const r4 = await handleTraceEvent({
+    authHeader: "Bearer user-3",
+    body: { event: "plan_saved", conversationId: "conv_test123", eventId: "EVT1", tasksSaved: 2, assigned: 2, unassigned: 0, assignmentError: false },
+    env: process.env,
+  });
+  check("Trace-event plan_saved 200", r4.status === 200 && r4.body.ok === true);
+  check("OTLP chứa trace plan-saved + tasksSaved", otlpBody().includes("plan-saved") && otlpBody().includes("tasksSaved"));
+  const r4b = await handleTraceEvent({
+    authHeader: "Bearer user-3",
+    body: { event: "unknown_event" },
+    env: process.env,
+  });
+  check("Trace-event lạ bị từ chối 400", r4b.status === 400);
 }
 
 if (scenario === "disabled") {
