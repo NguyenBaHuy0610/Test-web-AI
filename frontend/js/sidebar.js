@@ -1405,10 +1405,68 @@ async function initializeAceChatbot(container, user) {
             setView("list");
         }
     };
+    // ACE trả lời bằng Markdown (đậm, gạch đầu dòng, bảng...). Render thành
+    // HTML đã escape như khung chat Dashboard (formatMessage) thay vì hiện
+    // nguyên văn ký tự ** hay |...| trong bong bóng chat.
+    const escapeAceHTML = text => String(text).replace(/[&<>"']/g, char => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;"
+    })[char]);
+    const formatAceMessage = content => {
+        if (!content) return "";
+        let safe = escapeAceHTML(content);
+        safe = safe.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+        safe = safe.replace(/\*(.*?)\*/g, "<em>$1</em>");
+        safe = safe.replace(/`([^`]+)`/g, "<code>$1</code>");
+        const lines = safe.split("\n");
+        const out = [];
+        const splitRow = line => line.trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim());
+        const isSeparator = line => {
+            const cells = splitRow(line);
+            return cells.length > 0 && cells.every(cell => /^:?-{3,}:?$/.test(cell));
+        };
+        let listTag = null;
+        const closeList = () => { if (listTag) { out.push(`</${listTag}>`); listTag = null; } };
+        for (let i = 0; i < lines.length; i++) {
+            const trimmed = lines[i].trim();
+            if (trimmed.startsWith("|") && i + 1 < lines.length && isSeparator(lines[i + 1])) {
+                closeList();
+                const header = splitRow(lines[i]);
+                const rows = [];
+                let j = i + 2;
+                while (j < lines.length && lines[j].trim().startsWith("|")) {
+                    rows.push(splitRow(lines[j]));
+                    j++;
+                }
+                const headHTML = header.map(h => `<th>${h || ""}</th>`).join("");
+                const bodyHTML = rows.map(r => `<tr>${r.map(c => `<td>${c || ""}</td>`).join("")}</tr>`).join("");
+                out.push(`<div class="md-table-wrap"><table class="md-table"><thead><tr>${headHTML}</tr></thead><tbody>${bodyHTML}</tbody></table></div>`);
+                i = j - 1;
+                continue;
+            }
+            if (!trimmed) { closeList(); continue; }
+            const bullet = trimmed.match(/^[-*]\s+(.*)$/);
+            const numbered = trimmed.match(/^\d+[.)]\s+(.*)$/);
+            if (bullet || numbered) {
+                const tag = numbered ? "ol" : "ul";
+                if (listTag !== tag) { closeList(); out.push(`<${tag} class="ace-md-list">`); listTag = tag; }
+                out.push(`<li>${(bullet || numbered)[1]}</li>`);
+                continue;
+            }
+            closeList();
+            const heading = trimmed.match(/^#{1,3}\s+(.*)$/);
+            out.push(heading ? `<p class="ace-md-heading">${heading[1]}</p>` : `<p>${lines[i]}</p>`);
+        }
+        closeList();
+        return out.join("");
+    };
     const appendMessage = (role, content) => {
         const message = document.createElement("div");
         message.className = `ace-chatbot-message ace-chatbot-message-${role}`;
-        message.textContent = content;
+        if (role === "assistant") {
+            message.innerHTML = formatAceMessage(content);
+        } else {
+            message.textContent = content;
+        }
         messages.appendChild(message);
         messages.scrollTo({ top: messages.scrollHeight, behavior: "smooth" });
     };

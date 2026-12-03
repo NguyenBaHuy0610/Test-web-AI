@@ -1202,6 +1202,58 @@
 
 .ace-chatbot-message-assistant {
     margin-right: auto;
+    white-space: normal;
+}
+
+.ace-chatbot-message-assistant p {
+    margin: 0 0 6px;
+}
+
+.ace-chatbot-message-assistant p:last-child {
+    margin-bottom: 0;
+}
+
+.ace-chatbot-message-assistant .ace-md-heading {
+    font-weight: 700;
+}
+
+.ace-chatbot-message-assistant .ace-md-list {
+    margin: 0 0 6px;
+    padding-left: 20px;
+}
+
+.ace-chatbot-message-assistant .ace-md-list li {
+    margin-bottom: 3px;
+}
+
+.ace-chatbot-message-assistant code {
+    background: rgba(39, 48, 75, .07);
+    padding: 1px 4px;
+    border-radius: 4px;
+    font-family: monospace;
+    font-size: 12px;
+}
+
+.ace-chatbot-message-assistant .md-table-wrap {
+    overflow-x: auto;
+    margin: 4px 0 8px;
+}
+
+.ace-chatbot-message-assistant .md-table {
+    border-collapse: collapse;
+    font-size: 12px;
+}
+
+.ace-chatbot-message-assistant .md-table th,
+.ace-chatbot-message-assistant .md-table td {
+    border: 1px solid #E3E6F0;
+    padding: 4px 7px;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.ace-chatbot-message-assistant .md-table th {
+    background: #F2F4FB;
 }
 
 .ace-chatbot-suggestions {
