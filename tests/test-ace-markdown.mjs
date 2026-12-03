@@ -6,6 +6,10 @@ const start = src.indexOf("const escapeAceHTML");
 const end = src.indexOf("const appendMessage");
 if (start < 0 || end < 0) throw new Error("slice markers not found");
 const { formatAceMessage } = new Function(src.slice(start, end) + "\nreturn { formatAceMessage };")();
+const sStart = src.indexOf("const stripAceMarkdown");
+const sEnd = src.indexOf("const renderHistory");
+if (sStart < 0 || sEnd < 0) throw new Error("strip slice markers not found");
+const { stripAceMarkdown } = new Function(src.slice(sStart, sEnd) + "\nreturn { stripAceMarkdown };")();
 
 let pass = 0, fail = 0;
 function check(name, cond, extra = "") {
@@ -47,6 +51,14 @@ check("code span rendered", html.includes("<code>ACE</code>"), html);
 
 // 7. Empty
 check("empty -> empty", formatAceMessage("") === "");
+
+// 8. Preview strip: no raw markdown markers survive
+let plain = stripAceMarkdown('Đang cập nhật tiến độ của task **"Liên hệ, xác nhận diễn giả"** lên 50%.');
+check("strip bold", plain === 'Đang cập nhật tiến độ của task "Liên hệ, xác nhận diễn giả" lên 50%.', plain);
+plain = stripAceMarkdown("## Tiêu đề\n- mục một\n- mục **hai**\n| A | B |\n|---|---|\n| 1 | 2 |");
+check("strip heading/bullets/table", !plain.includes("**") && !plain.includes("|") && !plain.includes("#") && plain.includes("mục hai"), plain);
+plain = stripAceMarkdown("Bấm nút `ACE` rồi chọn 1. Mở lịch");
+check("strip code", plain.includes("Bấm nút ACE"), plain);
 
 console.log(`\n${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

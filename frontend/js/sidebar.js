@@ -1177,6 +1177,19 @@ async function initializeAceChatbot(container, user) {
         if (dayDiff < 7) return `${["CN", "T2", "T3", "T4", "T5", "T6", "T7"][date.getDay()]} ${time}`;
         return date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
     };
+    // Xem trước trong danh sách chat là văn bản thuần: gỡ ký tự Markdown
+    // (**đậm**, `code`, # tiêu đề, gạch đầu dòng, dấu | của bảng) cho sạch.
+    const stripAceMarkdown = text => String(text || "")
+        .replace(/```[\s\S]*?```/g, " ")
+        .replace(/\*\*(.*?)\*\*/g, "$1")
+        .replace(/\*(.*?)\*/g, "$1")
+        .replace(/`([^`]+)`/g, "$1")
+        .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+        .replace(/^\s*[-*]\s+/gm, "")
+        .replace(/^\s*\d+[.)]\s+/gm, "")
+        .replace(/\|/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
     const renderHistory = () => {
         historyList.replaceChildren();
         historyEmpty.hidden = conversations.length > 0;
@@ -1209,7 +1222,7 @@ async function initializeAceChatbot(container, user) {
             const preview = document.createElement("small");
             preview.className = "ace-chatbot-history-preview";
             preview.textContent = lastMessage
-                ? `${lastMessage.role === "user" ? "Bạn: " : "ACE: "}${lastMessage.content.replace(/\s+/g, " ")}`
+                ? `${lastMessage.role === "user" ? "Bạn: " : "ACE: "}${stripAceMarkdown(lastMessage.content)}`
                 : "";
             copy.append(top, preview);
             openButton.append(avatar, copy);
