@@ -14,6 +14,41 @@ const RATE_LIMIT = { ace: 20, timeline: 30 }; // số yêu cầu tối đa
 const RATE_WINDOW_MS = 60 * 1000;             // trong 1 phút / mỗi người dùng
 const rateBuckets = new Map();
 
+// Đo lường Langfuse (tắt tự động khi chưa có LANGFUSE_*_KEY) + trần thời gian
+// chờ cho mỗi lần gọi model để request không treo vô hạn.
+const tracing = require("./_tracing");
+
+function aiTimeoutMs(env) {
+  return Number(env?.AI_FETCH_TIMEOUT_MS) || 60000;
+}
+
+function lastUserContent(messages) {
+  const found = [...messages].reverse().find(m => m.role === "user");
+  return found ? found.content : "";
+}
+
+function geminiUsage(data) {
+  const u = data?.usageMetadata;
+  if (!u) return undefined;
+  return {
+    input: u.promptTokenCount,
+    output: u.candidatesTokenCount,
+    total: u.totalTokenCount,
+    thoughts: u.thoughtsTokenCount
+  };
+}
+
+function groqUsage(data) {
+  const u = data?.usage;
+  if (!u) return undefined;
+  return {
+    input: u.prompt_tokens,
+    output: u.completion_tokens,
+    total: u.total_tokens,
+    reasoning: u.completion_tokens_details?.reasoning_tokens
+  };
+}
+
 const GEMINI_MODELS = [
   "gemini-3.8-flash",
   "gemini-3.7-flash",
@@ -410,35 +445,61 @@ async function callGemini(messages, system, env, { preferred, temperature = 0.4,
   const list = [...new Set([preferred, ...GEMINI_MODELS].filter(Boolean))];
   let lastError = null;
   for (const model of list) {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json; charset=utf-8", "x-goog-api-key": key },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          generationConfig: { temperature, maxOutputTokens: maxTokens },
-          contents: messages.map((m, index) => {
-            const parts = [{ text: m.content }];
-            if (images.length && index === messages.length - 1 && m.role === "user") {
-              for (const image of images) {
-                parts.push({ inlineData: { mimeType: image.mimeType, data: image.data } });
+    const gen = tracing.generation("gemini-generate", {
+      model,
+      provider: "gemini",
+      input: lastUserContent(messages),
+      modelParameters: { temperature, maxTokens }
+    });
+    let res;
+    try {
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json; charset=utf-8", "x-goog-api-key": key },
+          signal: AbortSignal.timeout(aiTimeoutMs(env)),
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: system }] },
+            generationConfig: { temperature, maxOutputTokens: maxTokens },
+            contents: messages.map((m, index) => {
+              const parts = [{ text: m.content }];
+              if (images.length && index === messages.length - 1 && m.role === "user") {
+                for (const image of images) {
+                  parts.push({ inlineData: { mimeType: image.mimeType, data: image.data } });
+                }
               }
-            }
-            return { role: m.role === "assistant" ? "model" : "user", parts };
+              return { role: m.role === "assistant" ? "model" : "user", parts };
+            })
           })
-        })
-      }
-    );
+        }
+      );
+    } catch (fetchError) {
+      // Lỗi mạng/quá thời gian chờ: coi như model chưa sẵn sàng, thử model tiếp theo.
+      lastError = new Error(`${model}: ${fetchError.name === "TimeoutError" || fetchError.name === "AbortError" ? "quá thời gian chờ" : fetchError.message}`);
+      gen.fail(lastError, { retryable: true, systemChars: system.length, messageCount: messages.length, hasImages: images.length > 0 });
+      console.warn(`[AI] Gemini model ${model} lỗi mạng/quá giờ, thử model tiếp theo...`);
+      continue;
+    }
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
       const text = (data?.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
-      if (text) return text;
+      if (text) {
+        const usage = geminiUsage(data);
+        gen.succeed({
+          output: text,
+          usage,
+          metadata: { systemChars: system.length, messageCount: messages.length, hasImages: images.length > 0, thoughtsTokens: usage?.thoughts }
+        });
+        return { text, model, provider: "gemini", usage };
+      }
       lastError = new Error(`Gemini (${model}) không trả về nội dung`);
+      gen.fail(lastError, { retryable: true, httpStatus: res.status });
       continue;
     }
     const message = data?.error?.message || `Gemini HTTP ${res.status}`;
     lastError = new Error(`${model}: ${message}`);
+    gen.fail(lastError, { retryable: retryableStatus(res.status, message), httpStatus: res.status });
     if (!retryableStatus(res.status, message)) break;
     console.warn(`[AI] Gemini model ${model} chưa sẵn sàng (${res.status}), thử model tiếp theo...`);
   }
@@ -461,25 +522,50 @@ async function callGroq(messages, system, env, { temperature = 0.1, maxTokens = 
     const keyLabel = ki === 0 ? "key chính" : "key dự phòng";
     let tryNextKey = true;
     for (const model of list) {
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json; charset=utf-8", Authorization: `Bearer ${key}` },
-        body: JSON.stringify({
-          model,
-          temperature,
-          max_tokens: maxTokens,
-          messages: [{ role: "system", content: system }, ...messages]
-        })
+      const gen = tracing.generation("groq-chat", {
+        model,
+        provider: "groq",
+        input: lastUserContent(messages),
+        modelParameters: { temperature, maxTokens }
       });
+      let res;
+      try {
+        res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json; charset=utf-8", Authorization: `Bearer ${key}` },
+          signal: AbortSignal.timeout(aiTimeoutMs(env)),
+          body: JSON.stringify({
+            model,
+            temperature,
+            max_tokens: maxTokens,
+            messages: [{ role: "system", content: system }, ...messages]
+          })
+        });
+      } catch (fetchError) {
+        lastError = new Error(`${model}: ${fetchError.name === "TimeoutError" || fetchError.name === "AbortError" ? "quá thời gian chờ" : fetchError.message}`);
+        gen.fail(lastError, { retryable: true, keyLabel, systemChars: system.length, messageCount: messages.length });
+        console.warn(`[AI] Groq model ${model} lỗi mạng/quá giờ, thử model tiếp theo...`);
+        continue;
+      }
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
         const text = data?.choices?.[0]?.message?.content;
-        if (text) return String(text).trim();
+        if (text) {
+          const usage = groqUsage(data);
+          gen.succeed({
+            output: String(text).trim(),
+            usage,
+            metadata: { keyLabel, systemChars: system.length, messageCount: messages.length, reasoningTokens: usage?.reasoning }
+          });
+          return { text: String(text).trim(), model, provider: "groq", usage };
+        }
         lastError = new Error(`Groq (${model}) không trả về nội dung`);
+        gen.fail(lastError, { retryable: true, httpStatus: res.status, keyLabel });
         continue;
       }
       const message = data?.error?.message || `Groq HTTP ${res.status}`;
       lastError = new Error(`${model}: ${message}`);
+      gen.fail(lastError, { retryable: retryableStatus(res.status, message), httpStatus: res.status, keyLabel });
       // Key không hợp lệ (401): bỏ key này, thử key dự phòng (nếu có).
       if (res.status === 401) {
         console.warn(`[AI] Groq ${keyLabel} không hợp lệ (401), thử key tiếp theo...`);
@@ -506,46 +592,88 @@ async function handleAceChat({ authHeader, body, env }) {
     const { user, token } = await verifyUser(authHeader, env);
     const messages = cleanMessages(body?.messages);
     checkRateLimit(user.id, "ace");
+    tracing.configure(env);
 
-    // Đọc công việc thật của người dùng; lỗi thì ACE vẫn trả lời được các câu hỏi chung
-    let taskContext = "";
-    let actionCtx = null;
     try {
-      const membership = await getMembership(user, token, env);
-      actionCtx = await buildTaskContext(user, token, membership, env);
-      taskContext = actionCtx.text;
-    } catch (contextError) {
-      console.error("[ACE] Không tải được dữ liệu công việc:", contextError.message);
-      taskContext = "Không tải được dữ liệu công việc lúc này. Nếu người dùng hỏi về công việc cụ thể, hãy nói tạm thời chưa xem được và gợi ý họ mở trang Danh sách công việc.";
-    }
-    const system = buildSystemPrompt(body?.context, taskContext);
+      return await tracing.withTrace(
+        "ace-chat",
+        {
+          userId: user.id,
+          sessionId: body?.context?.conversationId,
+          tags: ["ace"],
+          input: lastUserContent(messages),
+          metadata: {
+            page: body?.context?.page,
+            role: body?.context?.role,
+            messageCount: messages.length
+          }
+        },
+        async (span) => {
+          // Đọc công việc thật của người dùng; lỗi thì ACE vẫn trả lời được các câu hỏi chung
+          let taskContext = "";
+          let actionCtx = null;
+          let contextLoaded = true;
+          try {
+            const membership = await getMembership(user, token, env);
+            actionCtx = await buildTaskContext(user, token, membership, env);
+            taskContext = actionCtx.text;
+          } catch (contextError) {
+            contextLoaded = false;
+            console.error("[ACE] Không tải được dữ liệu công việc:", contextError.message);
+            taskContext = "Không tải được dữ liệu công việc lúc này. Nếu người dùng hỏi về công việc cụ thể, hãy nói tạm thời chưa xem được và gợi ý họ mở trang Danh sách công việc.";
+          }
+          const system = buildSystemPrompt(body?.context, taskContext);
 
-    let reply;
-    try {
-      reply = await callGemini(messages, system, env, { preferred: env.GEMINI_ACE_MODEL });
-    } catch (geminiError) {
-      console.error("[ACE] Gemini lỗi:", geminiError.message);
-      try {
-        reply = await callGroq(messages, system, env, { temperature: 0.4, maxTokens: 700, key: env.GROQ_ACE_API_KEY || env.GROQ_API_KEY });
-      } catch (groqError) {
-        console.error("[ACE] Groq dự phòng lỗi:", groqError.message);
-        throw bad(503, "ACE tạm thời chưa kết nối được AI. Vui lòng thử lại sau.");
-      }
+          let aiResult;
+          try {
+            aiResult = await callGemini(messages, system, env, { preferred: env.GEMINI_ACE_MODEL });
+          } catch (geminiError) {
+            console.error("[ACE] Gemini lỗi:", geminiError.message);
+            try {
+              aiResult = await callGroq(messages, system, env, { temperature: 0.4, maxTokens: 700, key: env.GROQ_ACE_API_KEY || env.GROQ_API_KEY });
+            } catch (groqError) {
+              console.error("[ACE] Groq dự phòng lỗi:", groqError.message);
+              throw bad(503, "ACE tạm thời chưa kết nối được AI. Vui lòng thử lại sau.");
+            }
+          }
+          const reply = aiResult.text;
+          // Thao tác: model trả khối ```ace_action; server kiểm tra rồi mới trả về.
+          const extracted = extractAceAction(reply);
+          let action = null;
+          let actionNote = "";
+          let actionOutcome = "none";
+          if (extracted.action || extracted.error) {
+            if (extracted.error) {
+              actionOutcome = "parse_error";
+              actionNote = `\n\n${extracted.error}`;
+            } else {
+              const checked = validateAceAction(extracted.action, actionCtx);
+              if (checked.ok) {
+                action = checked.action;
+                actionOutcome = "valid";
+              } else {
+                actionOutcome = "invalid";
+                actionNote = `\n\nKhông thực hiện được thao tác: ${checked.reason}`;
+              }
+            }
+          }
+          span.update({
+            output: extracted.reply + actionNote,
+            metadata: {
+              provider: aiResult.provider,
+              model: aiResult.model,
+              contextLoaded,
+              systemChars: system.length,
+              actionOutcome,
+              actionType: action?.type || extracted.action?.type || undefined
+            }
+          });
+          return { status: 200, body: { reply: extracted.reply + actionNote, action } };
+        }
+      );
+    } finally {
+      await tracing.flush();
     }
-    // Thao tác: model trả khối ```ace_action; server kiểm tra rồi mới trả về.
-    const extracted = extractAceAction(reply);
-    let action = null;
-    let actionNote = "";
-    if (extracted.action || extracted.error) {
-      if (extracted.error) {
-        actionNote = `\n\n${extracted.error}`;
-      } else {
-        const checked = validateAceAction(extracted.action, actionCtx);
-        if (checked.ok) action = checked.action;
-        else actionNote = `\n\nKhông thực hiện được thao tác: ${checked.reason}`;
-      }
-    }
-    return { status: 200, body: { reply: extracted.reply + actionNote, action } };
   } catch (error) {
     return toErrorResult(error, "ACE");
   }
@@ -574,34 +702,56 @@ async function handleTimelineChat({ authHeader, body, env }) {
     const messages = cleanMessages(body?.messages, 12000, 10);
     const images = validateImages(body?.images);
     checkRateLimit(user.id, "timeline");
+    tracing.configure(env);
 
-    let reply;
-    let provider = "groq";
-    if (images.length) {
-      // Tin nhắn có hình ảnh: Groq (model văn bản) không đọc được ảnh,
-      // dùng thẳng Gemini có hỗ trợ vision.
-      try {
-        reply = await callGemini(messages, system, env, { preferred: env.GEMINI_MODEL, temperature: 0.1, maxTokens: 6000, images });
-        provider = "gemini";
-      } catch (geminiError) {
-        console.error("[Timeline] Gemini (ảnh) lỗi:", geminiError.message);
-        throw bad(503, "AI tạm thời chưa đọc được hình ảnh (có thể hết hạn mức). Vui lòng thử lại sau.");
-      }
-    } else {
-      try {
-        reply = await callGroq(messages, system, env, { backupKey: env.GROQ_API_KEY_BACKUP, maxTokens: 6000 });
-      } catch (groqError) {
-        console.error("[Timeline] Groq lỗi:", groqError.message);
-        try {
-          reply = await callGemini(messages, system, env, { preferred: env.GEMINI_MODEL, temperature: 0.1, maxTokens: 6000 });
-          provider = "gemini";
-        } catch (geminiError) {
-          console.error("[Timeline] Gemini dự phòng lỗi:", geminiError.message);
-          throw bad(503, "AI lập timeline tạm thời chưa phản hồi (có thể hết hạn mức). Vui lòng thử lại sau.");
+    try {
+      return await tracing.withTrace(
+        "timeline-chat",
+        {
+          userId: user.id,
+          tags: ["timeline"],
+          input: lastUserContent(messages),
+          metadata: {
+            hasImages: images.length > 0,
+            imageCount: images.length,
+            systemChars: system.length,
+            messageCount: messages.length
+          }
+        },
+        async (span) => {
+          let aiResult;
+          if (images.length) {
+            // Tin nhắn có hình ảnh: Groq (model văn bản) không đọc được ảnh,
+            // dùng thẳng Gemini có hỗ trợ vision.
+            try {
+              aiResult = await callGemini(messages, system, env, { preferred: env.GEMINI_MODEL, temperature: 0.1, maxTokens: 6000, images });
+            } catch (geminiError) {
+              console.error("[Timeline] Gemini (ảnh) lỗi:", geminiError.message);
+              throw bad(503, "AI tạm thời chưa đọc được hình ảnh (có thể hết hạn mức). Vui lòng thử lại sau.");
+            }
+          } else {
+            try {
+              aiResult = await callGroq(messages, system, env, { backupKey: env.GROQ_API_KEY_BACKUP, maxTokens: 6000 });
+            } catch (groqError) {
+              console.error("[Timeline] Groq lỗi:", groqError.message);
+              try {
+                aiResult = await callGemini(messages, system, env, { preferred: env.GEMINI_MODEL, temperature: 0.1, maxTokens: 6000 });
+              } catch (geminiError) {
+                console.error("[Timeline] Gemini dự phòng lỗi:", geminiError.message);
+                throw bad(503, "AI lập timeline tạm thời chưa phản hồi (có thể hết hạn mức). Vui lòng thử lại sau.");
+              }
+            }
+          }
+          span.update({
+            output: aiResult.text,
+            metadata: { provider: aiResult.provider, model: aiResult.model }
+          });
+          return { status: 200, body: { reply: aiResult.text, provider: aiResult.provider } };
         }
-      }
+      );
+    } finally {
+      await tracing.flush();
     }
-    return { status: 200, body: { reply, provider } };
   } catch (error) {
     return toErrorResult(error, "Timeline");
   }

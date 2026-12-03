@@ -1,0 +1,179 @@
+// Kiểm thử tích hợp Langfuse cho _ace.js: giả lập Supabase + Gemini/Groq,
+// máy chủ Langfuse giả nhận OTLP thật từ SDK. Chạy: node test-langfuse.mjs <scenario>
+import http from "node:http";
+import zlib from "node:zlib";
+
+const scenario = process.argv[2] || "main";
+
+// --- Máy chủ Langfuse giả ---
+const otlpRequests = [];
+const server = http.createServer((req, res) => {
+  const chunks = [];
+  req.on("data", (c) => chunks.push(c));
+  req.on("end", () => {
+    otlpRequests.push({
+      url: req.url,
+      auth: req.headers.authorization || "",
+      headers: req.headers,
+      body: (req.headers["content-encoding"] === "gzip" ? zlib.gunzipSync(Buffer.concat(chunks)) : Buffer.concat(chunks)).toString("utf8"),
+    });
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end("{}");
+  });
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const port = server.address().port;
+
+// --- Môi trường ---
+process.env.SUPABASE_URL = "https://sb.test";
+process.env.SUPABASE_KEY = "sb-test-key";
+process.env.GEMINI_API_KEY = "test-gemini-key";
+process.env.GROQ_API_KEY = "test-groq-key";
+if (scenario !== "disabled" && scenario !== "localenv") {
+  process.env.LANGFUSE_PUBLIC_KEY = "pk-lf-test";
+  process.env.LANGFUSE_SECRET_KEY = "sk-lf-test-secret";
+  process.env.LANGFUSE_BASE_URL = `http://127.0.0.1:${port}`;
+}
+if (scenario === "timeout") process.env.AI_FETCH_TIMEOUT_MS = "150";
+
+// --- Giả lập fetch cho Supabase/Gemini/Groq (OTLP dùng http thật, không qua fetch) ---
+const realFetch = globalThis.fetch;
+let geminiMode = "success";
+globalThis.fetch = async (url, options = {}) => {
+  const u = String(url);
+  const json = (status, obj) =>
+    new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
+  if (u.includes("/auth/v1/user")) {
+    const token = String(options.headers?.Authorization || "").replace("Bearer ", "");
+    return json(200, { id: token || "user-1", app_metadata: {} });
+  }
+  if (u.includes("team_members")) return json(200, [{ member_id: "M1", account_role: "leader" }]);
+  if (u.includes("events?")) return json(200, [{ event_id: "EVT1", event_label: "Sự kiện test", status: "active", is_completed: false, n_tasks: 1 }]);
+  if (u.includes("tasks?")) return json(200, [{ task_id: "T_1", task_no: 1, task_title: "Banner", status: "in_progress", progress: 10 }]);
+  if (u.includes("task_assignments")) return json(200, [{ task_id: "T_1", member_id: "M1", assignment_state: "assigned", role: "designer" }]);
+  if (u.includes("members?")) return json(200, [{ member_id: "M1", member_label: "Anh" }]);
+  if (u.includes("generativelanguage.googleapis.com")) {
+    if (geminiMode === "hang") {
+      await new Promise((resolve, reject) => {
+        const t = setTimeout(resolve, 5000);
+        options.signal?.addEventListener("abort", () => { clearTimeout(t); reject(options.signal.reason || new Error("aborted")); });
+      });
+      return json(200, {});
+    }
+    if (geminiMode === "down") {
+      return json(503, { error: { message: "This model is currently experiencing high demand." } });
+    }
+    return json(200, {
+      candidates: [{ content: { parts: [{ text: "Đã ghi nhận, tôi sẽ cập nhật tiến độ task Banner lên 50%.\n```ace_action\n{\"type\":\"update_progress\",\"task_id\":\"T_1\",\"progress\":50}\n```" }] } }],
+      usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 40, totalTokenCount: 160 },
+    });
+  }
+  if (u.includes("api.groq.com")) {
+    return json(200, {
+      choices: [{ message: { content: "Timeline mẫu: 1. Banner (Designer), hạn 2026-12-10." } }],
+      usage: { prompt_tokens: 200, completion_tokens: 80, total_tokens: 280 },
+    });
+  }
+  return realFetch(url, options);
+};
+
+const { createRequire } = await import("node:module");
+const require = createRequire(import.meta.url);
+const { handleAceChat, handleTimelineChat } = require("../api/_ace.js");
+
+let passed = 0;
+let failed = 0;
+function check(name, cond) {
+  if (cond) { passed++; console.log("PASS", name); }
+  else { failed++; console.log("FAIL", name); }
+}
+const otlpBody = () => otlpRequests.map((r) => r.body).join("");
+const expectedAuth = "Basic " + Buffer.from("pk-lf-test:sk-lf-test-secret").toString("base64");
+
+if (scenario === "main") {
+  // 1. ACE: Gemini thành công + ace_action hợp lệ
+  const r1 = await handleAceChat({
+    authHeader: "Bearer user-1",
+    body: { messages: [{ role: "user", content: "Cập nhật task Banner lên 50%" }], context: { name: "Anh", role: "leader", page: "dashboard" } },
+    env: process.env,
+  });
+  check("ACE 200", r1.status === 200);
+  check("ACE action valid update_progress 50", r1.body.action?.type === "update_progress" && r1.body.action?.progress === 50);
+  check("OTLP có request", otlpRequests.length > 0);
+  check("OTLP đúng auth", otlpRequests.every((r) => r.auth === expectedAuth));
+  check("OTLP chứa trace ace-chat", otlpBody().includes("ace-chat"));
+  check("OTLP chứa model gemini-3.8-flash", otlpBody().includes("gemini-3.8-flash"));
+  check("OTLP chứa actionType update_progress", otlpBody().includes("update_progress"));
+  check("OTLP chứa usage input=120 output=40", otlpBody().includes("120") && otlpBody().includes("40"));
+  check("OTLP chứa actionOutcome valid", otlpBody().includes("valid"));
+  check("OTLP không chứa secret key Langfuse", !otlpBody().includes("sk-lf-test-secret"));
+  check("OTLP không chứa Gemini key", !otlpBody().includes("test-gemini-key"));
+
+  // 2. ACE: Gemini sập hết -> Groq dự phòng
+  geminiMode = "down";
+  const before = otlpRequests.length;
+  const r2 = await handleAceChat({
+    authHeader: "Bearer user-2",
+    body: { messages: [{ role: "user", content: "Xin chào ACE" }], context: {} },
+    env: process.env,
+  });
+  check("ACE fallback Groq 200", r2.status === 200 && r2.body.reply.includes("Timeline mẫu"));
+  const newBody = otlpRequests.slice(before).map((r) => r.body).join("");
+  check("OTLP fallback chứa model Groq", newBody.includes("openai/gpt-oss-120b"));
+  check("OTLP fallback chứa lần thử Gemini lỗi", newBody.includes("gemini-3.8-flash"));
+
+  // 3. Timeline: Groq chính
+  geminiMode = "success";
+  const r3 = await handleTimelineChat({
+    authHeader: "Bearer user-3",
+    body: { system: "Bạn là trợ lý lập timeline.", messages: [{ role: "user", content: "Lập timeline cho sự kiện" }] },
+    env: process.env,
+  });
+  check("Timeline 200 provider groq", r3.status === 200 && r3.body.provider === "groq");
+  check("OTLP chứa trace timeline-chat", otlpBody().includes("timeline-chat"));
+}
+
+if (scenario === "disabled") {
+  const r = await handleAceChat({
+    authHeader: "Bearer user-9",
+    body: { messages: [{ role: "user", content: "Xin chào" }], context: {} },
+    env: process.env,
+  });
+  check("Không key Langfuse: ACE vẫn 200", r.status === 200);
+  check("Không key Langfuse: không gửi OTLP", otlpRequests.length === 0);
+}
+
+
+if (scenario === "localenv") {
+  const envObj = {
+    ...process.env,
+    LANGFUSE_PUBLIC_KEY: "pk-lf-test",
+    LANGFUSE_SECRET_KEY: "sk-lf-test-secret",
+    LANGFUSE_BASE_URL: `http://127.0.0.1:${port}`,
+  };
+  const r = await handleAceChat({
+    authHeader: "Bearer user-11",
+    body: { messages: [{ role: "user", content: "Xin chào" }], context: {} },
+    env: envObj,
+  });
+  check("Key chỉ trong env object (server local): ACE 200", r.status === 200);
+  check("Key chỉ trong env object: OTLP được gửi", otlpRequests.length > 0);
+}
+
+if (scenario === "timeout") {
+  geminiMode = "hang";
+  const started = Date.now();
+  const r = await handleAceChat({
+    authHeader: "Bearer user-10",
+    body: { messages: [{ role: "user", content: "Xin chào" }], context: {} },
+    env: process.env,
+  });
+  const elapsed = Date.now() - started;
+  check("Gemini treo: ACE chuyển Groq và trả 200", r.status === 200);
+  check(`Gemini treo: tổng thời gian < 4000ms (thực tế ${elapsed}ms)`, elapsed < 4000);
+}
+
+if (process.env.DEBUG_OTLP) { for (const r of otlpRequests.slice(0,2)) { console.log("URL",r.url); console.log("HEADERS",JSON.stringify(r.headers)); console.log("BODY_HEAD", JSON.stringify(r.body.slice(0,300))); } }
+server.close();
+console.log(`\nKết quả [${scenario}]: ${passed} pass, ${failed} fail`);
+process.exit(failed ? 1 : 0);
