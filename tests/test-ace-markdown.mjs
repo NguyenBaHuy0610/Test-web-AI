@@ -59,6 +59,10 @@ plain = stripAceMarkdown("## Tiêu đề\n- mục một\n- mục **hai**\n| A | 
 check("strip heading/bullets/table", !plain.includes("**") && !plain.includes("|") && !plain.includes("#") && plain.includes("mục hai"), plain);
 plain = stripAceMarkdown("Bấm nút `ACE` rồi chọn 1. Mở lịch");
 check("strip code", plain.includes("Bấm nút ACE"), plain);
+plain = stripAceMarkdown("Hướng dẫn nhanh (Anh Hà) ---\nKiểm tra sự kiện");
+check("strip horizontal rule", !plain.includes("---") && plain.includes("Kiểm tra sự kiện"), plain);
+html = formatAceMessage("Phần một\n\n---\n\nPhần hai");
+check("hr rendered, no raw ---", html.includes('<hr class="ace-md-hr">') && !html.includes("---"), html);
 
 console.log(`\n${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

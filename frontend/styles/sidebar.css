@@ -1256,6 +1256,12 @@
     background: #F2F4FB;
 }
 
+.ace-chatbot-message-assistant .ace-md-hr {
+    border: none;
+    border-top: 1px solid #E3E6F0;
+    margin: 8px 0;
+}
+
 .ace-chatbot-suggestions {
     display: flex;
     flex-direction: column;

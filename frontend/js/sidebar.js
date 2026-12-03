@@ -1185,6 +1185,9 @@ async function initializeAceChatbot(container, user) {
         .replace(/\*(.*?)\*/g, "$1")
         .replace(/`([^`]+)`/g, "$1")
         .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+        .replace(/^\s*(-{3,}|\*{3,}|_{3,})\s*$/gm, "")
+        .replace(/\s+(-{3,}|\*{3,}|_{3,})\s*$/gm, "")
+        .replace(/\s-{3,}\s/g, " ")
         .replace(/^\s*[-*]\s+/gm, "")
         .replace(/^\s*\d+[.)]\s+/gm, "")
         .replace(/\|/g, " ")
@@ -1457,6 +1460,7 @@ async function initializeAceChatbot(container, user) {
                 continue;
             }
             if (!trimmed) { closeList(); continue; }
+            if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) { closeList(); out.push('<hr class="ace-md-hr">'); continue; }
             const bullet = trimmed.match(/^[-*]\s+(.*)$/);
             const numbered = trimmed.match(/^\d+[.)]\s+(.*)$/);
             if (bullet || numbered) {
