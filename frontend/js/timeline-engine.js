@@ -522,7 +522,8 @@
                 photo: "photographer",
                 photographer: "photographer",
                 video: "editor",
-                editor: "editor"
+                editor: "editor",
+                edit: "editor"
             };
 
             const memberLoads = new Map(members.map(m => [m.id, m.load || 0]));
