@@ -1731,9 +1731,30 @@ function initializeCreateEventModal() {
             };
             let createdEvent;
             if (attachmentFile) {
-                const safeFileName = attachmentFile.name
-                    .replace(/[\\/\u0000-\u001f]/g, "_")
-                    .slice(-160);
+                // Supabase Storage rejects object keys with diacritics/spaces
+                // ("Invalid key"), so the storage path uses an ASCII-only
+                // name; the original filename is still stored for display
+                // via p_file_name below.
+                const safeFileName = (() => {
+                    const cleanPart = (s) => s
+                        .normalize("NFD")
+                        .replace(/[\u0300-\u036f]/g, "")
+                        .replace(/\u0111/g, "d")
+                        .replace(/\u0110/g, "D")
+                        .replace(/[^a-zA-Z0-9._-]+/g, "-")
+                        .replace(/-{2,}/g, "-")
+                        .replace(/^[-.]+|[-.]+$/g, "");
+                    const dot = attachmentFile.name.lastIndexOf(".");
+                    const rawBase = dot > 0 ? attachmentFile.name.slice(0, dot) : attachmentFile.name;
+                    const rawExt = dot > 0 ? attachmentFile.name.slice(dot + 1) : "";
+                    const ext = cleanPart(rawExt).replace(/[^a-zA-Z0-9]/g, "");
+                    let base = cleanPart(rawBase) || "file";
+                    const suffix = ext ? `.${ext}` : "";
+                    if (base.length + suffix.length > 160) {
+                        base = base.slice(0, 160 - suffix.length).replace(/[-.]+$/g, "") || "file";
+                    }
+                    return base + suffix;
+                })();
                 const storagePath =
                     `${state.workspaceId}/${eventId}/${crypto.randomUUID()}-${safeFileName}`;
                 const { error: uploadError } = await client
