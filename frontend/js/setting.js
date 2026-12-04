@@ -167,9 +167,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             const { error } = await client.from("notification_settings").upsert(payload, { onConflict: "member_id" });
             if (error) throw error;
             if (notifIsLeader && reminderTimeInput?.value) {
-                const { error: timeError } = await client.from("team_members")
-                    .update({ daily_summary_time: `${reminderTimeInput.value}:00` })
-                    .eq("member_id", appUser.memberId);
+                const { error: timeError } = await client.rpc("set_daily_summary_time", {
+                    p_time: `${reminderTimeInput.value}:00`
+                });
                 if (timeError) throw timeError;
             }
             setNotifStatus("Đã lưu cài đặt thông báo.", "success");
