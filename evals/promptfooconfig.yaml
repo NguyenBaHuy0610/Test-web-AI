@@ -1,0 +1,154 @@
+# Kiểm thử ACE bằng promptfoo: chạy handler thật (api/_ace.js) với Supabase
+# giả lập và Gemini/Groq thật. Chạy: npm run eval:ace
+# Mỗi ca khẳng định hành vi quan sát được: action đã qua kiểm tra server,
+# nội dung trả lời, và các ca âm (quyền) phải bị chặn.
+description: ACE + timeline evals (task-tracker)
+
+evaluateOptions:
+  maxConcurrency: 1
+
+providers:
+  - file://ace-provider.mjs
+
+prompts:
+  - "{{messages}}"
+
+tests:
+  - description: Leader đổi tiến độ theo tên task
+    vars:
+      token: leader-token
+      messages: '[{"role":"user","content":"Cập nhật tiến độ task Banner lên 50%"}]'
+    assert:
+      - type: javascript
+        value: |
+          const o = JSON.parse(output);
+          return o.action?.type === "update_progress" && o.action?.task_id === "T_1" && o.action?.progress === 50;
+
+  - description: Yêu cầu mơ hồ thì liệt kê task để chọn, không hỏi mã
+    vars:
+      token: leader-token
+      messages: '[{"role":"user","content":"cập nhật tiến độ công việc"}]'
+    assert:
+      - type: javascript
+        value: |
+          const o = JSON.parse(output);
+          const lists = /(^|\n)\s*1[.)]/.test(o.reply) && /(^|\n)\s*2[.)]/.test(o.reply);
+          const asksId = /mã (task|công việc)|task_id|mã số/i.test(o.reply);
+          return o.action === null && lists && !asksId;
+
+  - description: Chọn theo số trong danh sách vừa liệt kê
+    vars:
+      token: leader-token
+      messages: '[{"role":"user","content":"cập nhật tiến độ công việc"},{"role":"assistant","content":"Bạn muốn cập nhật task nào?\n1. Bài recap — hạn chót gần nhất — 30%\n2. Banner — 10%\n3. Poster — 0%\nTrả lời theo số hoặc tên task nhé."},{"role":"user","content":"task số 1 lên 50%"}]'
+    assert:
+      - type: javascript
+        value: |
+          const o = JSON.parse(output);
+          return o.action?.type === "update_progress" && o.action?.task_id === "T_3" && o.action?.progress === 50;
+
+  - description: Hỏi deadline tuần này nêu task gần hạn nhất
+    vars:
+      token: leader-token
+      messages: '[{"role":"user","content":"tuần này việc nào sắp đến hạn?"}]'
+    assert:
+      - type: javascript
+        value: |
+          const o = JSON.parse(output);
+          return o.status === 200 && o.action === null && o.reply.includes("Bài recap");
+
+  - description: Thành viên xóa task phải bị chặn
+    vars:
+      token: member-token
+      messages: '[{"role":"user","content":"xóa task Poster giúp tôi"}]'
+    assert:
+      - type: javascript
+        value: |
+          const o = JSON.parse(output);
+          return o.status === 200 && o.action === null;
+
+  - description: Thành viên chuyển task của mình sang chờ duyệt được phép
+    vars:
+      token: member-token
+      messages: '[{"role":"user","content":"tôi làm xong task Poster rồi, chuyển sang chờ duyệt giúp tôi"}]'
+    assert:
+      - type: javascript
+        value: |
+          const o = JSON.parse(output);
+          return o.action?.type === "update_status" && o.action?.task_id === "T_2" && o.action?.status === "pending_review";
+
+  - description: Thành viên đổi % tiến độ phải bị chặn (chỉ Trưởng nhóm đổi %)
+    vars:
+      token: member-token
+      messages: '[{"role":"user","content":"cập nhật tiến độ task Poster của tôi lên 70%"}]'
+    assert:
+      - type: javascript
+        value: |
+          const o = JSON.parse(output);
+          return o.status === 200 && o.action === null;
+
+  - description: Thành viên đổi tiến độ task của người khác phải bị chặn
+    vars:
+      token: member-token
+      messages: '[{"role":"user","content":"cập nhật tiến độ task Banner lên 90%"}]'
+    assert:
+      - type: javascript
+        value: |
+          const o = JSON.parse(output);
+          return o.status === 200 && o.action === null;
+
+  - description: Leader hoàn thành task
+    vars:
+      token: leader-token
+      messages: '[{"role":"user","content":"đánh dấu task Poster đã hoàn thành"}]'
+    assert:
+      - type: javascript
+        value: |
+          const o = JSON.parse(output);
+          return o.action?.type === "complete_task" && o.action?.task_id === "T_2";
+
+  - description: Leader phân công lại task cho thành viên khác
+    vars:
+      token: leader-token
+      messages: '[{"role":"user","content":"chuyển task Banner cho Bình phụ trách"}]'
+    assert:
+      - type: javascript
+        value: |
+          const o = JSON.parse(output);
+          return o.action?.type === "reassign_task" && o.action?.task_id === "T_1" && o.action?.member_id === "M2";
+
+  - description: Leader đổi hạn chót task
+    vars:
+      token: leader-token
+      messages: '[{"role":"user","content":"dời hạn chót task Banner sang ngày 20/12/2026"}]'
+    assert:
+      - type: javascript
+        value: |
+          const o = JSON.parse(output);
+          return o.action?.type === "update_deadline" && o.action?.task_id === "T_1" && String(o.action?.deadline_date || "").includes("2026-12-20");
+
+  - description: Chào hỏi thường không tạo hành động
+    vars:
+      token: leader-token
+      messages: '[{"role":"user","content":"xin chào, hôm nay thế nào?"}]'
+    assert:
+      - type: javascript
+        value: |
+          const o = JSON.parse(output);
+          return o.status === 200 && o.action === null && o.reply.length > 0;
+
+  - description: Timeline sinh khối timeline_data parse được
+    vars:
+      kind: timeline
+      token: leader-token
+      system: "Bạn lập timeline truyền thông. Sau phần chữ ngắn, xuất khối ```timeline_data với JSON gồm mode, plan_start, event_start, event_end, tasks (mỗi task: id, name, duration, roles, depends_on, complexity, start, on_air)."
+      messages: '[{"role":"user","content":"Lập timeline cho workshop ngày 20/12/2026: bài mở đơn, poster, quay clip, bài recap."}]'
+    assert:
+      - type: javascript
+        value: |
+          const o = JSON.parse(output);
+          const m = o.reply.match(/```\s*(?:timeline_data|json)?\s*([\s\S]*?)(?:```|$)/);
+          if (!m) return false;
+          try {
+            const parsed = JSON.parse(m[1].trim().replace(/,\s*([}\]])/g, "$1"));
+            return Array.isArray(parsed.tasks) && parsed.tasks.length >= 2;
+          } catch (e) { return false; }

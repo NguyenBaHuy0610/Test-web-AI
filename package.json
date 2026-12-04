@@ -5,7 +5,8 @@
   "description": "AI event comm-plan tracker - demo chạy local",
   "scripts": {
     "start": "node server/server.js",
-    "algo": "python algorithm/demo.py"
+    "algo": "python algorithm/demo.py",
+    "eval": "npx --yes promptfoo eval -c evals/promptfooconfig.yaml"
   },
   "engines": {
     "node": "22.x"

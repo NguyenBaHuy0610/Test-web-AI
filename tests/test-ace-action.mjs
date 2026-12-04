@@ -15,6 +15,10 @@ const leaderCtx = {
   memberId: "MEM_LEADER",
   tasks: [{ task_id: "T_49ae076fc0", assignees: ["MEM_LEADER"] }],
   memberIds: new Set(["MEM_LEADER", "MEM_2"]),
+  members: [
+    { id: "MEM_LEADER", label: "Anh" },
+    { id: "MEM_2", label: "Bình" }
+  ],
   eventId: "EVT_1"
 };
 const memberCtx = {
@@ -22,7 +26,21 @@ const memberCtx = {
   memberId: "MEM_2",
   tasks: [{ task_id: "T_49ae076fc0", assignees: ["MEM_2"] }],
   memberIds: new Set(["MEM_LEADER", "MEM_2"]),
+  members: [
+    { id: "MEM_LEADER", label: "Anh" },
+    { id: "MEM_2", label: "Bình" }
+  ],
   eventId: "EVT_1"
+};
+// Hai thành viên trùng tên đã chuẩn hóa ("Bình" và "Binh") để kiểm tra ca mơ hồ.
+const dupNameCtx = {
+  ...leaderCtx,
+  memberIds: new Set(["MEM_LEADER", "MEM_2", "MEM_3"]),
+  members: [
+    { id: "MEM_LEADER", label: "Anh" },
+    { id: "MEM_2", label: "Bình" },
+    { id: "MEM_3", label: "Binh" }
+  ]
 };
 
 let pass = 0, fail = 0;
@@ -88,6 +106,46 @@ check("multi-key nested stays invalid", r.outcome === "invalid", JSON.stringify(
 // 12. Nested complete_task as member stays leader-only
 r = run('```ace_action\n{"complete_task":{"task_id":"T_49ae076fc0"}}\n```', memberCtx);
 check("member complete_task blocked", r.outcome === "invalid", JSON.stringify(r.v));
+
+// 13. Reassign bằng mã thành viên đúng (hồi quy sau sửa danh sách mã)
+r = run('```ace_action\n{"type":"reassign_task","task_id":"T_49ae076fc0","member_id":"MEM_2"}\n```', leaderCtx);
+check("reassign by member_id validates", r.outcome === "valid" && r.v.action.member_id === "MEM_2", JSON.stringify(r.v));
+
+// 14. Ca fail eval 2026-12-04: model gửi TÊN thay vì mã -> đối chiếu được
+r = run('```ace_action\n{"type":"reassign_task","task_id":"T_49ae076fc0","member_id":"Bình"}\n```', leaderCtx);
+check("reassign by exact name resolves", r.outcome === "valid" && r.v.action.member_id === "MEM_2", JSON.stringify(r.v));
+
+// 15. Tên không dấu vẫn đối chiếu được
+r = run('```ace_action\n{"type":"reassign_task","task_id":"T_49ae076fc0","member_id":"binh"}\n```', leaderCtx);
+check("reassign by unaccented name resolves", r.outcome === "valid" && r.v.action.member_id === "MEM_2", JSON.stringify(r.v));
+
+// 16. Trường member_name thay cho member_id
+r = run('```ace_action\n{"type":"reassign_task","task_id":"T_49ae076fc0","member_name":"Bình"}\n```', leaderCtx);
+check("reassign via member_name resolves", r.outcome === "valid" && r.v.action.member_id === "MEM_2", JSON.stringify(r.v));
+
+// 17. Tên không tồn tại vẫn bị chặn
+r = run('```ace_action\n{"type":"reassign_task","task_id":"T_49ae076fc0","member_id":"Không Có"}\n```', leaderCtx);
+check("reassign unknown name blocked", r.outcome === "invalid", JSON.stringify(r.v));
+
+// 18. Mã bịa không khớp ai vẫn bị chặn
+r = run('```ace_action\n{"type":"reassign_task","task_id":"T_49ae076fc0","member_id":"MEM_999"}\n```', leaderCtx);
+check("reassign invented id blocked", r.outcome === "invalid", JSON.stringify(r.v));
+
+// 19. Trùng tên -> mơ hồ, bị chặn kèm lý do trùng tên
+r = run('```ace_action\n{"type":"reassign_task","task_id":"T_49ae076fc0","member_id":"Bình"}\n```', dupNameCtx);
+check("reassign ambiguous name blocked", r.outcome === "invalid" && r.v.reason.includes("trùng tên"), JSON.stringify(r.v));
+
+// 20. Member reassign vẫn bị chặn dù tên đúng (quyền không đổi)
+r = run('```ace_action\n{"type":"reassign_task","task_id":"T_49ae076fc0","member_id":"Anh"}\n```', memberCtx);
+check("member reassign still blocked", r.outcome === "invalid", JSON.stringify(r.v));
+
+// 21. create_task chỉ định người bằng tên
+r = run('```ace_action\n{"type":"create_task","title":"Bài recap","member_id":"Bình"}\n```', leaderCtx);
+check("create_task by name resolves", r.outcome === "valid" && r.v.action.member_id === "MEM_2", JSON.stringify(r.v));
+
+// 22. create_task với người không tồn tại bị chặn
+r = run('```ace_action\n{"type":"create_task","title":"Bài recap","member_id":"Người Lạ"}\n```', leaderCtx);
+check("create_task unknown member blocked", r.outcome === "invalid", JSON.stringify(r.v));
 
 console.log(`\n${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

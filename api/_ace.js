@@ -56,9 +56,11 @@ const GEMINI_MODELS = [
   "gemini-3.1-flash-lite",
   "gemini-flash-latest"
 ];
-// llama-3.3-70b-versatile đã bị Groq gỡ (trả 404 từ 30/11/2026, log Vercel
-// 12:37:19) nên đổi model dự phòng sang llama-3.1-8b-instant (đang Operational).
-const GROQ_MODELS = ["openai/gpt-oss-120b", "llama-3.1-8b-instant"];
+// llama-3.3-70b-versatile đã bị Groq gỡ (trả 404 từ 30/11/2026) và
+// llama-3.1-8b-instant cũng không còn trong danh sách model của tài khoản
+// (kiểm chứng 04/12/2026 qua /models + smoke test 200): dự phòng chuyển
+// sang openai/gpt-oss-20b (cùng họ với model chính, trả lời ~0,4s).
+const GROQ_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
 
 const SYSTEM_PROMPT = `Bạn là ACE (AI Companion for Events), trợ lý của hệ thống AECPT (AI Event Comm-plan Tracker) do ban Multimedia sử dụng để quản lý kế hoạch truyền thông sự kiện.
 
@@ -87,6 +89,7 @@ THAO TÁC THAY NGƯỜI DÙNG (chỉ khi họ nhờ đổi dữ liệu):
 - Các loại thao tác (chỉ dùng đúng các tên này cho trường "type"): update_progress {task_id, status?, progress?}, update_status {task_id, status}, complete_task {task_id}, create_task {title, role?, deadline_date?, deadline_time?, member_id?}, update_deadline {task_id, deadline_date, deadline_time?}, reassign_task {task_id, member_id, role?}, delete_task {task_id}.
 - status chỉ dùng: not_started, in_progress, pending_review, completed, cancelled. progress là số nguyên 0-100. deadline_date dạng YYYY-MM-DD, deadline_time dạng HH:MM.
 - task_id CHỈ lấy từ khối DỮ LIỆU CÔNG VIỆC (dạng [T_...]); tuyệt đối không bịa task_id. Người dùng KHÔNG biết mã task: TUYỆT ĐỐI không hỏi người dùng mã task (task_id). Người dùng gọi task bằng TÊN; bạn tự đối chiếu tên (kể cả tên viết tắt/gần đúng) với khối dữ liệu để lấy [T_...] tương ứng.
+- member_id CHỈ lấy từ danh sách "Thành viên workspace" trong khối DỮ LIỆU CÔNG VIỆC (mã trong ngoặc vuông, ví dụ [M_...]); tuyệt đối không bịa member_id và không hỏi người dùng mã thành viên. Người dùng gọi người bằng TÊN; bạn tự đối chiếu tên với danh sách thành viên để lấy đúng mã. Nếu có nhiều thành viên trùng tên hoặc không chắc là ai, hỏi lại bằng tên trước khi tạo thao tác.
 - Khi yêu cầu chưa rõ task nào (ví dụ "cập nhật tiến độ công việc", "đổi deadline giúp tôi"):
   + Nếu chỉ có 1 task chưa hoàn thành phù hợp (hoặc người dùng nói "task gần nhất", "task của tôi" và chỉ có 1 task đang mở của họ), đề xuất luôn task đó bằng khối ace_action; thẻ xác nhận sẽ để người dùng hủy nếu sai.
   + Nếu có nhiều task có thể phù hợp, KHÔNG tạo thao tác; thay vào đó liệt kê các task ứng viên lấy từ khối dữ liệu thành danh sách đánh số (tên task — hạn chót — tiến độ/trạng thái hiện tại; với Trưởng nhóm kèm người phụ trách), tối đa 6 task, hạn gần nhất trước, rồi hỏi người dùng chọn theo số thứ tự hoặc tên task.
@@ -260,6 +263,34 @@ function validDateString(value) {
 function validTimeString(value) {
   return value == null || /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value));
 }
+// Chuẩn hóa tên thành viên để đối chiếu khi model gửi tên thay vì mã:
+// bỏ dấu tiếng Việt, thường hóa, gộp khoảng trắng.
+function normalizeMemberName(value) {
+  return String(value || "")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d").replace(/Đ/g, "D")
+    .toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+// Xác định member_id đích từ action: ưu tiên mã đúng trong workspace; nếu
+// model gửi tên (ở member_id hoặc member_name), đối chiếu tên đã chuẩn hóa
+// với danh sách thành viên — chỉ chấp nhận khi khớp duy nhất một người.
+// Trả { id } khi xác định được, { ambiguous: true } khi trùng tên,
+// { id: null } khi không tìm thấy. Chỉ ánh xạ về thành viên có thật trong
+// workspace nên không nới lỏng kiểm tra quyền nào.
+function resolveMemberId(action, ctx) {
+  const raw = action.member_id != null ? action.member_id : action.member_name;
+  if (raw == null || String(raw).trim() === "") return { id: null };
+  const value = String(raw).trim();
+  if (ctx.memberIds && ctx.memberIds.has(value)) return { id: value };
+  const wanted = normalizeMemberName(value);
+  if (!wanted) return { id: null };
+  const matches = (ctx.members || []).filter(m => normalizeMemberName(m.label) === wanted);
+  if (matches.length === 1) return { id: String(matches[0].id) };
+  if (matches.length > 1) return { ambiguous: true };
+  return { id: null };
+}
+
 function validateAceAction(action, ctx) {
   if (!action || typeof action !== "object" || Array.isArray(action)) return { ok: false, reason: "Thao tác không đúng định dạng." };
   const type = String(action.type || "");
@@ -283,9 +314,11 @@ function validateAceAction(action, ctx) {
       if (!validTimeString(action.deadline_time)) return { ok: false, reason: "Giờ deadline chưa đúng dạng HH:MM." };
       clean.deadline_time = action.deadline_time;
     }
-    if (action.member_id != null) {
-      if (!ctx.memberIds.has(String(action.member_id))) return { ok: false, reason: "Không tìm thấy thành viên được phân công trong workspace." };
-      clean.member_id = String(action.member_id);
+    if (action.member_id != null || action.member_name != null) {
+      const resolved = resolveMemberId(action, ctx);
+      if (resolved.ambiguous) return { ok: false, reason: "Có nhiều thành viên trùng tên này trong workspace — hãy hỏi rõ là thành viên nào." };
+      if (!resolved.id) return { ok: false, reason: "Không tìm thấy thành viên được phân công trong workspace." };
+      clean.member_id = resolved.id;
     }
     clean.event_id = ctx.eventId;
     return { ok: true, action: clean };
@@ -322,8 +355,10 @@ function validateAceAction(action, ctx) {
   }
   if (type === "reassign_task") {
     if (action.role != null) clean.role = String(action.role).slice(0, 40);
-    if (!ctx.memberIds.has(String(action.member_id || ""))) return { ok: false, reason: "Không tìm thấy thành viên được phân công trong workspace." };
-    clean.member_id = String(action.member_id);
+    const resolved = resolveMemberId(action, ctx);
+    if (resolved.ambiguous) return { ok: false, reason: "Có nhiều thành viên trùng tên này trong workspace — hãy hỏi rõ là thành viên nào." };
+    if (!resolved.id) return { ok: false, reason: "Không tìm thấy thành viên được phân công trong workspace." };
+    clean.member_id = resolved.id;
     return { ok: true, action: clean };
   }
   return { ok: true, action: clean }; // complete_task, delete_task
@@ -382,13 +417,17 @@ async function buildTaskContext(user, token, membership, env, preferredEventId) 
   let visible = [];
   let byTask = new Map();
   let memberIds = new Set();
+  let membersList = [];
   if (!event) {
     text = "Hiện chưa có sự kiện nào đang diễn ra (active) trong workspace.";
   } else {
-    const [tasks, members] = await Promise.all([
+    const [tasks, members, memberRoles] = await Promise.all([
       sbGet(`tasks?select=task_id,task_no,task_title,description,package_deadline_date,package_deadline_time,on_air_date,post_done,status,progress` +
         `&event_id=eq.${encodeURIComponent(event.event_id)}&or=(is_cancelled.is.null,is_cancelled.eq.false)&order=task_no.asc`, token, env),
-      sbGet("members?select=member_id,member_label", token, env)
+      sbGet("members?select=member_id,member_label", token, env),
+      // Vai trò của từng thành viên để danh sách thành viên hữu ích hơn khi
+      // ACE chọn người; lỗi đọc bảng này không được làm hỏng ngữ cảnh.
+      sbGet("member_roles?select=member_id,role", token, env).catch(() => [])
     ]);
     const taskIds = (tasks || []).map(t => t.task_id);
     const assignments = taskIds.length
@@ -396,6 +435,23 @@ async function buildTaskContext(user, token, membership, env, preferredEventId) 
       : [];
     const names = new Map((members || []).map(m => [String(m.member_id), m.member_label || m.member_id]));
     memberIds = new Set((members || []).map(m => String(m.member_id)));
+    membersList = (members || []).map(m => ({ id: String(m.member_id), label: m.member_label || String(m.member_id) }));
+    // Danh sách thành viên kèm mã: ACE cần mã thật cho member_id khi đổi
+    // người phụ trách hoặc tạo task; thiếu danh sách này model chỉ thấy tên
+    // người phụ trách trên từng task và không thể gửi đúng member_id.
+    const rolesByMember = new Map();
+    (memberRoles || []).forEach(r => {
+      const key = String(r.member_id);
+      if (!rolesByMember.has(key)) rolesByMember.set(key, []);
+      rolesByMember.get(key).push(ROLE_NAMES[r.role] || r.role);
+    });
+    const roster = membersList.slice().sort((a, b) => a.label.localeCompare(b.label, "vi"));
+    const rosterShown = roster.slice(0, 50);
+    const rosterText = rosterShown.length
+      ? "Thành viên workspace (dùng đúng mã trong ngoặc vuông cho member_id khi đổi người phụ trách hoặc tạo task có người phụ trách):\n" +
+        rosterShown.map(m => `- [${m.id}] ${m.label}${rolesByMember.get(m.id)?.length ? ` — vai trò: ${rolesByMember.get(m.id).join(", ")}` : ""}`).join("\n") +
+        (roster.length > rosterShown.length ? `\n(chỉ liệt kê ${rosterShown.length}/${roster.length} thành viên)` : "") + "\n"
+      : "";
     byTask = new Map();
     (assignments || []).filter(a => a.assignment_state === "assigned" && a.member_id).forEach(a => {
       if (!byTask.has(a.task_id)) byTask.set(a.task_id, []);
@@ -445,6 +501,10 @@ async function buildTaskContext(user, token, membership, env, preferredEventId) 
       `Số công việc: ${event.n_tasks ?? (tasks || []).length} (đã tải ${(tasks || []).length}, đã hoàn thành ${doneCount})`
     ].filter(Boolean).join("\n");
     text = eventInfo + "\n" +
+      (isLeader
+        ? "Vai trò của người dùng hiện tại: Trưởng nhóm (Leader) — được thực hiện mọi thao tác (đổi tiến độ %, hoàn thành, tạo/xóa task, đổi deadline, đổi người phụ trách).\n"
+        : "Vai trò của người dùng hiện tại: Thành viên (Member) — chỉ được đổi trạng thái task giao cho chính mình (không đổi % tiến độ, không hoàn thành/hủy, không tạo/xóa, không đổi deadline hay người phụ trách).\n") +
+      rosterText +
       (isLeader ? `Phạm vi: toàn bộ công việc của sự kiện (${visible.length} công việc).` : `Phạm vi: chỉ công việc được giao cho người dùng này (${visible.length} công việc).`) +
       (visible.length > shown.length ? ` Chỉ liệt kê ${shown.length} công việc đầu tiên.` : "") + "\n" +
       (lines.length ? lines.join("\n") : "Không có công việc nào trong phạm vi này.");
@@ -455,6 +515,7 @@ async function buildTaskContext(user, token, membership, env, preferredEventId) 
     isLeader,
     memberId: membership.memberId || null,
     memberIds,
+    members: membersList,
     tasks: visible.map(t => ({
       task_id: t.task_id,
       title: t.task_title,
