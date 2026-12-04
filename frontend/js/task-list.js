@@ -810,12 +810,16 @@
             <span><strong>${esc(a.role)}</strong><small>${esc(memberLabel(a.member_id))} · ${STATUS[assignmentStatus(a)]}${a.assignment_state ? ` · ${esc(a.assignment_state)}` : ""}${a.backup_member_id ? ` · Dự phòng: ${esc(memberLabel(a.backup_member_id))}` : ""}</small></span>
           </div>`).join("")}</div>` : `<p class="attachment-empty">Công việc chưa có phân công.</p>`}
       </section>
+      <section class="detail-section" id="taskHistorySection"></section>
       <section class="detail-section task-comments-section" id="taskListCommentsSection"></section>`;
     if (dom.updateButton) {
       dom.updateButton.hidden = !state.isTeamLeader;
       dom.updateButton.disabled = !state.isTeamLeader;
     }
     if (window.lucide) window.lucide.createIcons();
+    if (window.TaskHistory) {
+      window.TaskHistory.mount(document.getElementById("taskHistorySection"), task.task_id);
+    }
     if (window.TaskComments) {
       window.TaskComments.mount(
         document.getElementById("taskListCommentsSection"),

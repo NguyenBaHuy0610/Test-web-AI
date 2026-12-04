@@ -1016,6 +1016,7 @@ function renderTaskDetail(task) {
                    role="status" aria-live="polite"></p>
             </form>
         </section>` : ""}
+        <section class="detail-section" id="myTaskHistorySection"></section>
         <section class="detail-section task-comments-section" id="myTaskCommentsSection"></section>
     `;
 
@@ -1040,6 +1041,9 @@ function renderTaskDetail(task) {
 
     refreshIcons();
 
+    if (window.TaskHistory) {
+        window.TaskHistory.mount(document.getElementById("myTaskHistorySection"), task.id);
+    }
     if (window.TaskComments) {
         window.TaskComments.mount(
             document.getElementById("myTaskCommentsSection"),

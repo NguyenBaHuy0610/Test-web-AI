@@ -46,6 +46,154 @@ document.addEventListener("DOMContentLoaded", async () => {
     const appUser = window.loadAppUser
         ? await window.loadAppUser()
         : null;
+
+    // ===== Cài đặt thông báo (bảng notification_settings) =====
+    const NOTIF_DEFAULTS = {
+        inapp_task_assigned: true,
+        inapp_deadline_reminder: true,
+        inapp_deadline_overdue: true,
+        inapp_task_comment: true,
+        inapp_task_mention: true,
+        email_deadline_reminder: true,
+        email_daily_summary: true,
+        reminder_lead_hours: 24
+    };
+    const notifFields = {
+        notifyNewTasks: "inapp_task_assigned",
+        notifyDeadlines: "inapp_deadline_reminder",
+        notifyOverdue: "inapp_deadline_overdue",
+        notifyComments: "inapp_task_comment",
+        notifyMentions: "inapp_task_mention",
+        emailReminders: "email_deadline_reminder",
+        emailDailySummary: "email_daily_summary"
+    };
+    const notifStatus = document.getElementById("notificationSaveStatus");
+    const leadSelect = document.getElementById("reminderLeadHours");
+    const reminderTimeInput = document.getElementById("reminderTime");
+    let notifWorkspaceId = null;
+    let notifIsLeader = false;
+
+    function setNotifStatus(message, type = "") {
+        if (!notifStatus) return;
+        notifStatus.textContent = message;
+        notifStatus.classList.toggle("is-error", type === "error");
+        notifStatus.classList.toggle("is-success", type === "success");
+    }
+
+    function syncSwitchLabel(input) {
+        const state = input.closest(".setting-switch")?.querySelector(".setting-switch-state");
+        if (state) state.textContent = input.checked ? "Bật" : "Tắt";
+    }
+
+    function updateReminderPreview() {
+        const preview = document.getElementById("reminderPreview");
+        if (!preview) return;
+        const lead = leadSelect?.value || "24";
+        const time = reminderTimeInput?.value || "08:00";
+        preview.textContent = `Nhắc trước ${lead} giờ; email tổng hợp gửi lúc ${time} hằng ngày (Trưởng nhóm).`;
+    }
+
+    function applyNotifSettings(settings) {
+        Object.entries(notifFields).forEach(([id, column]) => {
+            const input = document.getElementById(id);
+            if (!input) return;
+            input.checked = settings[column] !== false;
+            syncSwitchLabel(input);
+        });
+        if (leadSelect) leadSelect.value = String(settings.reminder_lead_hours || 24);
+        updateReminderPreview();
+    }
+
+    function readNotifSettings() {
+        const settings = {};
+        Object.entries(notifFields).forEach(([id, column]) => {
+            const input = document.getElementById(id);
+            settings[column] = input ? input.checked : true;
+        });
+        settings.reminder_lead_hours = Number(leadSelect?.value || 24);
+        return settings;
+    }
+
+    async function loadNotifSettings() {
+        if (!appUser?.memberId) {
+            setNotifStatus("Không xác định được hồ sơ thành viên để tải cài đặt thông báo.", "error");
+            return;
+        }
+        try {
+            const [{ data: settings, error: settingsError }, { data: membership }] = await Promise.all([
+                client.from("notification_settings").select("*").eq("member_id", appUser.memberId).maybeSingle(),
+                client.from("team_members").select("workspace_id, account_role, daily_summary_time")
+                    .eq("member_id", appUser.memberId).maybeSingle()
+            ]);
+            if (settingsError) throw settingsError;
+            notifWorkspaceId = membership?.workspace_id || null;
+            notifIsLeader = String(membership?.account_role || "").toLowerCase() === "leader";
+            if (reminderTimeInput && membership?.daily_summary_time) {
+                reminderTimeInput.value = String(membership.daily_summary_time).slice(0, 5);
+            }
+            const dailyToggle = document.getElementById("emailDailySummary");
+            if (!notifIsLeader) {
+                if (dailyToggle) dailyToggle.disabled = true;
+                if (reminderTimeInput) reminderTimeInput.disabled = true;
+                const note = document.getElementById("dailySummaryNote");
+                if (note) note.textContent = "Chỉ áp dụng cho Trưởng nhóm.";
+            }
+            applyNotifSettings({ ...NOTIF_DEFAULTS, ...(settings || {}) });
+        } catch (error) {
+            setNotifStatus(`Không tải được cài đặt thông báo: ${error.message}`, "error");
+        }
+    }
+
+    Object.keys(notifFields).forEach((id) => {
+        document.getElementById(id)?.addEventListener("change", (event) => syncSwitchLabel(event.target));
+    });
+    leadSelect?.addEventListener("change", updateReminderPreview);
+    reminderTimeInput?.addEventListener("change", updateReminderPreview);
+
+    document.getElementById("saveNotificationSettings")?.addEventListener("click", async () => {
+        if (!appUser?.memberId) {
+            setNotifStatus("Không xác định được hồ sơ thành viên.", "error");
+            return;
+        }
+        const button = document.getElementById("saveNotificationSettings");
+        setBusy(button, true, "Đang lưu…", "Lưu thay đổi");
+        try {
+            const payload = {
+                member_id: appUser.memberId,
+                workspace_id: notifWorkspaceId,
+                ...readNotifSettings(),
+                updated_at: new Date().toISOString()
+            };
+            const { error } = await client.from("notification_settings").upsert(payload, { onConflict: "member_id" });
+            if (error) throw error;
+            if (notifIsLeader && reminderTimeInput?.value) {
+                const { error: timeError } = await client.from("team_members")
+                    .update({ daily_summary_time: `${reminderTimeInput.value}:00` })
+                    .eq("member_id", appUser.memberId);
+                if (timeError) throw timeError;
+            }
+            setNotifStatus("Đã lưu cài đặt thông báo.", "success");
+        } catch (error) {
+            setNotifStatus(`Không lưu được cài đặt: ${error.message}`, "error");
+        } finally {
+            setBusy(button, false, "Đang lưu…", "Lưu thay đổi");
+        }
+    });
+
+    document.getElementById("cancelNotificationSettings")?.addEventListener("click", () => {
+        setNotifStatus("");
+        loadNotifSettings();
+    });
+
+    document.getElementById("resetNotificationSettings")?.addEventListener("click", () => {
+        applyNotifSettings({ ...NOTIF_DEFAULTS });
+        if (reminderTimeInput) reminderTimeInput.value = "08:00";
+        updateReminderPreview();
+        setNotifStatus("Đã đặt lại về mặc định. Bấm Lưu thay đổi để áp dụng.");
+    });
+
+    loadNotifSettings();
+
     const metadata = user.user_metadata || {};
     displayNameInput.value = appUser?.name || metadata.full_name || metadata.name || "";
     emailInput.value = user.email || "";

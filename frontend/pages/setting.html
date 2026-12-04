@@ -70,13 +70,31 @@
         </div>
         <div class="reminder-options" id="reminderOptions">
           <label class="reminder-field"><span>Nhắc trước</span><select id="reminderLeadHours"><option value="1">1 giờ</option><option value="3">3 giờ</option><option value="6">6 giờ</option><option value="12">12 giờ</option><option value="24" selected>24 giờ</option><option value="48">48 giờ</option></select></label>
-          <label class="reminder-field"><span>Giờ nhận nhắc nhở</span><input id="reminderTime" type="time" value="08:00"></label>
+          <label class="reminder-field"><span>Giờ gửi email tổng hợp (Trưởng nhóm)</span><input id="reminderTime" type="time" value="08:00"></label>
           <small>Giờ Việt Nam (GMT+7)</small>
           <p id="reminderPreview">Mỗi ngày lúc 08:00, nhắc công việc đến hạn trong 24 giờ tới.</p>
         </div>
-        <div class="notification-option notification-option-last">
+        <div class="notification-option">
           <span><strong>Công việc quá hạn</strong><small>Nhắc các công việc chưa hoàn thành đã trễ deadline.</small></span>
           <label class="setting-switch"><input id="notifyOverdue" type="checkbox" checked><span class="setting-switch-track"></span><span class="setting-switch-state">Bật</span></label>
+        </div>
+        <div class="notification-option">
+          <span><strong>Bình luận</strong><small>Khi có người bình luận hoặc trả lời trong công việc của bạn.</small></span>
+          <label class="setting-switch"><input id="notifyComments" type="checkbox" checked><span class="setting-switch-track"></span><span class="setting-switch-state">Bật</span></label>
+        </div>
+        <div class="notification-option notification-option-last">
+          <span><strong>Nhắc đến bạn (@mention)</strong><small>Khi có người nhắc đến bạn trong bình luận.</small></span>
+          <label class="setting-switch"><input id="notifyMentions" type="checkbox" checked><span class="setting-switch-track"></span><span class="setting-switch-state">Bật</span></label>
+        </div>
+
+        <h3 class="notification-section-title">Email</h3>
+        <div class="notification-option">
+          <span><strong>Email nhắc deadline</strong><small>Gửi email nhắc việc sắp đến hạn (theo giờ nhắc trước ở trên).</small></span>
+          <label class="setting-switch"><input id="emailReminders" type="checkbox" checked><span class="setting-switch-track"></span><span class="setting-switch-state">Bật</span></label>
+        </div>
+        <div class="notification-option notification-option-last">
+          <span><strong>Email tổng hợp hằng ngày</strong><small id="dailySummaryNote">Báo cáo tiến độ 48 giờ tới gửi cho Trưởng nhóm.</small></span>
+          <label class="setting-switch"><input id="emailDailySummary" type="checkbox" checked><span class="setting-switch-track"></span><span class="setting-switch-state">Bật</span></label>
         </div>
 
         <div class="notification-language-row">

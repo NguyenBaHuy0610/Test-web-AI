@@ -1600,6 +1600,9 @@ async function initializeAceChatbot(container, user) {
         const isLeader = user.role === "Trưởng nhóm";
         const taskId = action.task_id;
         const fail = (error, fallback) => { throw new Error(error?.message || fallback); };
+        // Đánh dấu nguồn thay đổi cho nhật ký: các ghi dữ liệu của ACE mang nguồn "ace"
+        try { await db.rpc("begin_change_context", { p_source: "ace" }); } catch { /* bỏ qua nếu lỗi */ }
+        try {
         switch (action.type) {
             case "update_progress":
             case "update_status": {
@@ -1687,6 +1690,9 @@ async function initializeAceChatbot(container, user) {
             }
             default:
                 throw new Error(`ACE chưa hỗ trợ thao tác "${action.type}".`);
+        }
+        } finally {
+            try { await db.rpc("begin_change_context", { p_source: "manual" }); } catch { /* bỏ qua nếu lỗi */ }
         }
     }
     const appendAceActionResult = text => {

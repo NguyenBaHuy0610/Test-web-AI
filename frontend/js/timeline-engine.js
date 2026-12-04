@@ -928,6 +928,8 @@
             const codes = (eventData.delete || []).map(c => String(c).trim().toUpperCase()).filter(Boolean);
             if (!codes.length) throw new Error("AI chưa chỉ rõ mã task cần xóa.");
             const deleteDependents = eventData.delete_dependents === true;
+            try { await client.rpc("begin_change_context", { p_source: "planner" }); } catch { /* bỏ qua nếu lỗi */ }
+            try {
 
             const { data: exData, error: exErr } = await client
                 .from("tasks")
@@ -982,6 +984,9 @@
                 dependentsDeletedCodes,
                 remaining: existing.length - deletedIds.length
             };
+            } finally {
+                try { await client.rpc("begin_change_context", { p_source: "manual" }); } catch { /* bỏ qua nếu lỗi */ }
+            }
         }
 
         async savePlanToSupabase(plan) {
@@ -991,6 +996,9 @@
             }
 
             if (plan.mode === "view") throw new Error("Đây chỉ là bản xem timeline hiện tại, không có gì để lưu.");
+            // Đánh dấu nguồn thay đổi cho nhật ký: lưu kế hoạch mang nguồn "planner"
+            try { await client.rpc("begin_change_context", { p_source: "planner" }); } catch { /* bỏ qua nếu lỗi */ }
+            try {
             const { event } = plan;
             const isAdd = plan.mode === "add";
             // Thêm task: chỉ lưu task MỚI; task đã có giữ nguyên trong DB
@@ -1180,6 +1188,9 @@
                 assignmentError,
                 tasks: taskInserts
             };
+            } finally {
+                try { await client.rpc("begin_change_context", { p_source: "manual" }); } catch { /* bỏ qua nếu lỗi */ }
+            }
         }
     }
 
