@@ -539,11 +539,14 @@ button.stat-card {
     font-weight: 600;
 }
 
-.task-table th:nth-child(1) { width: 48%; }
-.task-table th:nth-child(2) { width: 12%; }
-.task-table th:nth-child(3) { width: 15%; }
-.task-table th:nth-child(4) { width: 15%; }
-.task-table th:nth-child(5) { width: 10%; text-align: center; }
+/* 7 cột: Tên công việc, Nhóm, Người giao, Deadline, Mức độ ưu tiên, Trạng thái, Thao tác */
+.task-table th:nth-child(1) { width: 32%; }
+.task-table th:nth-child(2) { width: 11%; }
+.task-table th:nth-child(3) { width: 16%; }
+.task-table th:nth-child(4) { width: 12%; }
+.task-table th:nth-child(5) { width: 11%; }
+.task-table th:nth-child(6) { width: 10%; }
+.task-table th:nth-child(7) { width: 8%; text-align: center; }
 
 .task-table td {
     height: 51px;

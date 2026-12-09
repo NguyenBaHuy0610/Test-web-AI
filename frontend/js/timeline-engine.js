@@ -157,17 +157,30 @@
                 // hiện tại lấy từ dòng team_members của chính tài khoản
                 // đang đăng nhập. Gán người ngoài workspace sẽ làm cả lệnh
                 // lưu phân công lỗi (sự kiện EVT_6fdb951fd3, 11 task).
-                const [membersRes, rolesRes, teamRes, userRes] = await Promise.all([
+                // Tải kèm phân công thật để đếm tải công việc: cột
+                // members.n_tasks_assigned không được duy trì (luôn 0) nên
+                // trước đây planner cân tải như thể ai cũng đang rảnh.
+                const [membersRes, rolesRes, teamRes, userRes, assignmentsRes] = await Promise.all([
                     client.from("members").select("member_id, member_label, n_tasks_assigned, is_active, workspace_id").eq("is_active", true),
                     client.from("member_roles").select("member_id, role, in_roster"),
                     client.from("team_members").select("user_id, workspace_id"),
-                    client.auth.getUser()
+                    client.auth.getUser(),
+                    // Bọc riêng truy vấn đếm tải: nó chỉ là phần tăng
+                    // cường, lỗi ở đây không được chặn việc tải thành viên.
+                    Promise.resolve()
+                        .then(() => client.from("task_assignments").select("member_id, is_done"))
+                        .catch(error => ({ data: null, error }))
                 ]);
 
                 if (membersRes.error) throw membersRes.error;
                 if (rolesRes.error) throw rolesRes.error;
                 if (teamRes.error) throw teamRes.error;
                 if (userRes.error) throw userRes.error;
+                // Đếm tải lỗi thì quay về cột n_tasks_assigned như cũ,
+                // không chặn việc lập timeline.
+                const openLoads = assignmentsRes.error
+                    ? null
+                    : this.countOpenAssignments(assignmentsRes.data || []);
 
                 const myUid = userRes.data && userRes.data.user ? String(userRes.data.user.id) : null;
                 const myTeamRow = (teamRes.data || []).find(r => String(r.user_id) === myUid);
@@ -187,7 +200,9 @@
                     id: String(m.member_id),
                     name: m.member_label || m.member_id,
                     roles: roleMap.get(String(m.member_id)) || [],
-                    load: Number(m.n_tasks_assigned) || 0
+                    load: openLoads
+                        ? (openLoads.get(String(m.member_id)) || 0)
+                        : (Number(m.n_tasks_assigned) || 0)
                 }));
             } catch (err) {
                 // KHÔNG dùng danh sách thành viên mẫu giả: ID MEM_01... không tồn
@@ -513,6 +528,22 @@
         /**
          * Phân công công việc (Greedy Heuristic: MRV - task hiếm xếp trước)
          */
+        /**
+         * Đếm số phân công đang mở của từng thành viên từ task_assignments
+         * (chỉ người phụ trách chính, chưa hoàn thành). Người dự phòng
+         * không tính vào tải. Trả về Map member_id -> số việc đang mở.
+         */
+        countOpenAssignments(rows) {
+            const counts = new Map();
+            (rows || []).forEach(row => {
+                if (!row || row.member_id == null) return;
+                if (row.is_done === true) return;
+                const id = String(row.member_id);
+                counts.set(id, (counts.get(id) || 0) + 1);
+            });
+            return counts;
+        }
+
         assignMembers(tasks, members) {
             const roleNormalization = {
                 content: "content_writer",

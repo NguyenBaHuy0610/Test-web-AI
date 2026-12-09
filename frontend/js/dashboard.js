@@ -289,11 +289,12 @@ function clearDashboardChatDraft() {
     }
 }
 
-// Bảng timeline vừa lập nhưng chưa lưu: tin nhắn đã lưu trên Supabase
-// không giữ planData nên bảng sẽ mất khi chuyển tab. Lưu bảng vào
-// localStorage (kèm userId + conversationId) để mở lại đúng cuộc thì
-// gắn lại bảng vào tin nhắn AI cuối cùng. Lưu xong bảng (bấm "Xác nhận
-// & Lưu") hoặc xóa lịch sử thì xóa dấu.
+// Bảng timeline vừa lập nhưng chưa lưu: planData nay được lưu kèm tin
+// nhắn trên Supabase (messageForSave) nên mở lại lịch sử vẫn thấy thẻ.
+// localStorage vẫn giữ một bản dự phòng (kèm userId + conversationId) cho
+// trường hợp lưu cuộc trò chuyện thất bại và cho các cuộc cũ chưa có
+// planData. Lưu xong bảng (bấm "Xác nhận & Lưu") hoặc xóa lịch sử thì
+// xóa dấu.
 const PENDING_TIMELINE_PLAN_KEY = "mediatask_pending_timeline_plan";
 
 function savePendingTimelinePlan() {
@@ -345,6 +346,60 @@ function getStoredPendingTimelinePlan() {
     }
 }
 
+// Tin nhắn lưu lên Supabase: giữ kèm planData để mở lại lịch sử vẫn thấy
+// bảng timeline (trước đây chỉ lưu role/content/attachments nên bảng mất
+// khi tải lại trang, chỉ còn bản nháp chờ lưu trong localStorage máy này).
+function messageForSave(m) {
+    return {
+        role: m.role,
+        content: m.content,
+        ...(m.attachments?.length ? { attachments: m.attachments } : {}),
+        ...(m.planData ? { planData: m.planData } : {})
+    };
+}
+
+// Kế hoạch chờ lưu trong danh sách tin nhắn đã tải: bản nháp mới nhất chưa
+// lưu (không tính thẻ xem timeline mode "view" và bản đã lưu).
+function pickPendingPlan(messages) {
+    const list = Array.isArray(messages) ? messages : [];
+    for (let i = list.length - 1; i >= 0; i--) {
+        const plan = list[i]?.planData;
+        if (plan && !plan.saved && plan.mode !== "view") return plan;
+    }
+    return null;
+}
+
+// Trạng thái nút lưu của thẻ timeline: "view" (chỉ xem), "saved" (đã lưu
+// xong), "saved-assignment-error" (đã lưu task nhưng phân công lỗi —
+// không cho lưu lại vì sẽ trùng task), "pending" (chưa lưu).
+function planCardSaveState(plan) {
+    if (!plan || plan.mode === "view") return "view";
+    if (plan.saved) return plan.saved.assignmentError ? "saved-assignment-error" : "saved";
+    return "pending";
+}
+
+// Lưu lại cuộc đang mở (kèm planData + cờ đã lưu) mà không vẽ lại giao
+// diện; dùng sau khi sửa ô nháp hoặc sau khi lưu kế hoạch xong.
+async function persistCurrentConversation() {
+    try {
+        if (!state.currentUser?.id || !state.conversationId) return;
+        const firstUserMsg = stripAttachmentBlocks(
+            state.messages.find(m => m.role === "user")?.content || "Cuộc trò chuyện"
+        ) || "Cuộc trò chuyện";
+        const conversation = {
+            id: state.conversationId,
+            title: firstUserMsg.length > 28 ? firstUserMsg.slice(0, 28) + "…" : firstUserMsg,
+            updatedAt: new Date().toISOString(),
+            activeEventId: state.activeEvent?.event_id || null,
+            messages: state.messages.map(messageForSave)
+        };
+        window.GeminiService?.saveConversation(conversation);
+        await window.AIConversationStore.save(state.currentUser.id, conversation);
+    } catch (error) {
+        console.warn("[Chat] Không lưu lại được cuộc trò chuyện:", error);
+    }
+}
+
 // Hook kiểm thử (không dùng ở runtime): cho test gọi trực tiếp các hàm
 // giữ chat + đọc/ghi state.
 window.DashboardChatPersist = {
@@ -357,6 +412,10 @@ window.DashboardChatPersist = {
     savePlan: savePendingTimelinePlan,
     clearPlan: clearPendingTimelinePlan,
     getStoredPlan: getStoredPendingTimelinePlan,
+    messageForSave,
+    pickPendingPlan,
+    planCardSaveState,
+    revivePlan: revivePendingTimelinePlan,
     _state: state,
     _DOM: DOM
 };
@@ -447,14 +506,22 @@ async function openConversation(id) {
     state.conversationId = conversation.id;
     saveOpenDashboardConversation();
     state.messages = conversation.messages || [];
-    // Việc 6: bảng timeline vừa lập nhưng chưa lưu — tin nhắn đã lưu trên
-    // Supabase không giữ planData nên gắn lại bảng từ localStorage vào
-    // tin nhắn AI cuối cùng, thẻ mới hiện lại như trước khi chuyển tab.
-    const storedPlan = getStoredPendingTimelinePlan();
-    if (storedPlan) {
-        state.pendingTimelinePlan = storedPlan;
-        const lastAssistant = [...state.messages].reverse().find(m => m.role === "assistant");
-        if (lastAssistant && !lastAssistant.planData) lastAssistant.planData = storedPlan;
+    // Bảng timeline đi kèm tin nhắn (planData) được lưu trên Supabase nên
+    // mở lại lịch sử vẫn thấy thẻ; ngày giờ trong plan được hồi sinh từ
+    // chuỗi ISO. Kế hoạch chờ lưu = bản nháp mới nhất chưa lưu.
+    state.messages.forEach(m => {
+        if (m.planData) m.planData = revivePendingTimelinePlan(m.planData);
+    });
+    state.pendingTimelinePlan = pickPendingPlan(state.messages);
+    if (!state.pendingTimelinePlan) {
+        // Cuộc cũ (trước khi planData được lưu kèm tin nhắn): gắn lại bảng
+        // từ localStorage vào tin nhắn AI cuối cùng như trước (việc 6).
+        const storedPlan = getStoredPendingTimelinePlan();
+        if (storedPlan) {
+            state.pendingTimelinePlan = storedPlan;
+            const lastAssistant = [...state.messages].reverse().find(m => m.role === "assistant");
+            if (lastAssistant && !lastAssistant.planData) lastAssistant.planData = storedPlan;
+        }
     }
     // Vẽ tin nhắn NGAY, không chờ tải dữ liệu sự kiện (trước đây phải chờ
     // tải xong sự kiện + danh sách sự kiện mới vẽ nên bấm mở thấy chậm/trống).
@@ -652,6 +719,8 @@ function tlEditDraftCell(cell, task, field) {
             cell.innerHTML = originalHTML;
             const strong = cell.querySelector("strong");
             if (strong) strong.textContent = value;
+            savePendingTimelinePlan();
+            persistCurrentConversation();
         };
         input.addEventListener("keydown", event => {
             if (event.key === "Enter") commit();
@@ -682,6 +751,8 @@ function tlEditDraftCell(cell, task, field) {
             }
             task.deadline = next;
             cell.textContent = tlFormatDraft(next);
+            savePendingTimelinePlan();
+            persistCurrentConversation();
         };
         input.addEventListener("keydown", event => {
             if (event.key === "Enter") commit();
@@ -725,6 +796,8 @@ function tlEditDraftCell(cell, task, field) {
                 task.backup = null;
                 task.backup_name = null;
                 cell.innerHTML = value ? escapeHTML(task.assignee_name) : "Chưa phân công";
+                savePendingTimelinePlan();
+                persistCurrentConversation();
             };
             select.addEventListener("change", commit);
             select.addEventListener("keydown", event => {
@@ -742,6 +815,8 @@ function renderTimelinePlanCard(plan) {
     const codeOf = id => (plan.codeById && plan.codeById[id]) || id;
     const isAddPlan = plan.mode === "add";
     const isViewPlan = plan.mode === "view";
+    const saveState = planCardSaveState(plan);
+    const isSavedPlan = saveState === "saved" || saveState === "saved-assignment-error";
     const card = document.createElement("div");
     card.className = "timeline-preview-card";
 
@@ -759,7 +834,7 @@ function renderTimelinePlanCard(plan) {
         const depCodes = (t.depends_on || []).map(codeOf);
         const newBadge = isNew ? ` <span style="background:#dcfce7;color:#166534;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:4px;">MỚI</span>` : "";
         const depNote = isNew && depCodes.length ? `<br><small style="color:#64748b;">Làm sau ${depCodes.join(", ")}</small>` : "";
-        const editable = tlIsEditableTask(t, plan.mode);
+        const editable = !isSavedPlan && tlIsEditableTask(t, plan.mode);
         const editAttrs = field => editable
             ? ` class="tl-editable" data-field="${field}" data-task-id="${escapeHTML(t.id)}" title="Bấm đúp để sửa"`
             : "";
@@ -791,7 +866,7 @@ function renderTimelinePlanCard(plan) {
         <p style="font-size: 12px; color: #475569; margin: 0 0 8px;">
             📌 Đường găng (Critical Path): <strong style="color: #b91c1c;">${cpm.criticalPath.map(codeOf).join(" → ") || "Không có"}</strong>
         </p>
-        ${isViewPlan ? "" : `<p style="font-size: 11.5px; color: #64748b; margin: 0 0 8px;">Bấm đúp vào Tên, Hạn nộp nháp hoặc Phân công của task mới để sửa bản nháp trước khi lưu.</p>`}
+        ${(isViewPlan || isSavedPlan) ? "" : `<p style="font-size: 11.5px; color: #64748b; margin: 0 0 8px;">Bấm đúp vào Tên, Hạn nộp nháp hoặc Phân công của task mới để sửa bản nháp trước khi lưu.</p>`}
         <div style="overflow-x: auto;">
             <table class="timeline-table">
                 <thead>
@@ -861,6 +936,23 @@ function renderTimelinePlanCard(plan) {
         saveBtn.closest("div").remove();
         return card;
     }
+    if (isSavedPlan) {
+        // Bản đã lưu (kể cả khi mở lại lịch sử): hiện trạng thái cuối,
+        // không cho lưu lại vì lưu lại sẽ chèn trùng task.
+        saveBtn.disabled = true;
+        if (saveState === "saved-assignment-error") {
+            saveBtn.style.background = "#f59e0b";
+            saveBtn.innerHTML = `<i data-lucide="alert-triangle" style="width: 14px; height: 14px;"></i> Đã lưu task, phân công lỗi`;
+            statusMsg.style.color = "#dc2626";
+            statusMsg.textContent = `Đã lưu ${plan.saved.task_count} công việc vào sự kiện ${plan.saved.event_id}, nhưng lưu phân công thất bại: ${plan.saved.assignmentError}. Bạn phân công tay trong Danh sách công việc nhé.`;
+        } else {
+            saveBtn.style.background = "#10b981";
+            saveBtn.innerHTML = `<i data-lucide="check" style="width: 14px; height: 14px;"></i> Đã lưu thành công!`;
+            statusMsg.textContent = `Đã lưu vào sự kiện ${plan.saved.event_id} với ${plan.saved.task_count} công việc${plan.saved.unassigned_count ? ` (${plan.saved.unassigned_count} chưa có người phụ trách)` : ""}.`;
+        }
+        initializeIcons();
+        return card;
+    }
 
     saveBtn.addEventListener("click", async () => {
         saveBtn.disabled = true;
@@ -875,6 +967,12 @@ function renderTimelinePlanCard(plan) {
             if (result.assignmentError) {
                 // Task đã lưu, phân công chưa lưu: báo rõ, KHÔNG hiện "thành công".
                 // Không cho bấm lưu lại ở đây vì lưu lại sẽ chèn trùng task.
+                plan.saved = {
+                    event_id: result.event_id,
+                    task_count: result.task_count,
+                    assignmentError: String(result.assignmentError),
+                    saved_at: new Date().toISOString()
+                };
                 saveBtn.style.background = "#f59e0b";
                 saveBtn.innerHTML = `<i data-lucide="alert-triangle" style="width: 14px; height: 14px;"></i> Đã lưu task, phân công lỗi`;
                 statusMsg.style.color = "#dc2626";
@@ -889,8 +987,17 @@ function renderTimelinePlanCard(plan) {
                     window.GeminiService.eventsCache = null;
                     await initializeEventSelector();
                 }
+                await persistCurrentConversation();
                 return;
             }
+            plan.saved = {
+                event_id: result.event_id,
+                event_label: result.event_label || plan.event?.event_label || "",
+                task_count: result.task_count,
+                assigned_count: assignedCount,
+                unassigned_count: unassignedCount,
+                saved_at: new Date().toISOString()
+            };
             saveBtn.style.background = "#10b981";
             saveBtn.innerHTML = `<i data-lucide="check" style="width: 14px; height: 14px;"></i> Đã lưu thành công!`;
             statusMsg.textContent = `Đã lưu vào sự kiện ${result.event_id} với ${result.task_count} công việc${unassignedCount ? ` (${unassignedCount} chưa có người phụ trách)` : ""}.`;
@@ -917,6 +1024,7 @@ function renderTimelinePlanCard(plan) {
             };
             state.messages.push(confirmMsg);
             renderMessage(confirmMsg);
+            await persistCurrentConversation();
 
         } catch (err) {
             console.error("Lỗi lưu Supabase:", err);
@@ -1397,11 +1505,7 @@ async function sendMessage(message) {
             title: title,
             updatedAt: new Date().toISOString(),
             activeEventId: state.activeEvent?.event_id || null,
-            messages: state.messages.map(m => ({
-                role: m.role,
-                content: m.content,
-                ...(m.attachments?.length ? { attachments: m.attachments } : {})
-            }))
+            messages: state.messages.map(messageForSave)
         };
         window.GeminiService.saveConversation(conversation);
 

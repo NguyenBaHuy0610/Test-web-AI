@@ -2292,3 +2292,111 @@ html.sidebar-collapsed .sidebar-collapse-launcher {
 .ace-chatbot-back {
     flex: 0 0 auto;
 }
+
+/* =========================================
+   UI-MERGE FIX 2026-12-10 — khôi phục rule danh sách
+   đoạn chat ACE bị mất khi gộp c90bd24 (giá trị lấy
+   từ bản trước gộp 97255b5, màu đổi sang token hồng).
+   ========================================= */
+
+.ace-chatbot-history-item {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 12px;
+}
+
+.ace-chatbot-history-avatar {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  object-fit: contain;
+  border-radius: 50%;
+  background: var(--primary-light);
+}
+
+.ace-chatbot-history-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ace-chatbot-history-rename {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  align-self: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--palette-color-fff);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.ace-chatbot-history-rename:hover {
+  border-color: var(--palette-color-f1adca);
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+}
+
+.ace-chatbot-history-rename svg {
+  width: 15px;
+  height: 15px;
+}
+
+.ace-chatbot-history-rename-input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--primary);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+  background: var(--palette-color-fff);
+}
+
+/* Đổi tên lịch sử chat Dashboard: mục "Đổi tên" trong menu chuột phải. */
+.chat-history-context-rename {
+  width: 100%;
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.chat-history-context-rename:hover,
+.chat-history-context-rename:focus-visible {
+  outline: none;
+  background: var(--primary-soft);
+}
+
+.chat-history-context-rename svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+}
+
+.chat-history-rename-input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--primary);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  background: var(--palette-color-fff);
+}

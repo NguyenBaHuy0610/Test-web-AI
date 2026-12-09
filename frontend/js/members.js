@@ -113,6 +113,19 @@ const MEMBER_PROFILE_FIELDS = `
     )
 `;
 
+// Đếm số phân công đang mở của từng thành viên (người phụ trách chính,
+// chưa hoàn thành) — cùng cách đếm với TimelineEngine.countOpenAssignments.
+function countOpenAssignments(rows) {
+    const counts = new Map();
+    (rows || []).forEach(row => {
+        if (!row || row.member_id == null) return;
+        if (row.is_done === true) return;
+        const id = String(row.member_id);
+        counts.set(id, (counts.get(id) || 0) + 1);
+    });
+    return counts;
+}
+
 async function loadMemberProfiles() {
     const client = window.supabaseClient;
     const result = await client
@@ -145,7 +158,7 @@ async function loadMembers() {
         const user = sessionData.session?.user || null;
         currentUser = user;
 
-        const [membersResult, availabilityResult, accountRolesResult] = await Promise.all([
+        const [membersResult, availabilityResult, accountRolesResult, assignmentsResult] = await Promise.all([
             loadMemberProfiles(),
             window.supabaseClient
                 .from("member_availability")
@@ -154,7 +167,15 @@ async function loadMembers() {
                 .order("start_time"),
             window.supabaseClient
                 .from("team_members")
-                .select("user_id, member_id, account_role")
+                .select("user_id, member_id, account_role"),
+            // Đếm việc thật từ task_assignments: cột n_tasks_assigned
+            // không được duy trì (luôn 0) nên số việc hiển thị trước đây
+            // luôn là 0. Lỗi ở truy vấn này thì quay về cột cũ.
+            Promise.resolve()
+                .then(() => window.supabaseClient
+                    .from("task_assignments")
+                    .select("member_id, is_done"))
+                .catch(error => ({ data: null, error }))
         ]);
 
         if (membersResult.error) throw membersResult.error;
@@ -178,6 +199,9 @@ async function loadMembers() {
             memberAvailability.push(row);
             availabilityByMember.set(String(row.member_id), memberAvailability);
         });
+        const openTaskCounts = assignmentsResult?.error
+            ? null
+            : countOpenAssignments(assignmentsResult?.data || []);
         const accountRoleByMember = new Map(
             (accountRolesResult.data || []).map(row => [
                 String(row.member_id),
@@ -205,7 +229,9 @@ async function loadMembers() {
                 status: member.is_active
                     ? "active"
                     : "inactive",
-                assignedTasks: Number(member.n_tasks_assigned) || 0,
+                assignedTasks: openTaskCounts
+                    ? (openTaskCounts.get(String(member.member_id)) || 0)
+                    : (Number(member.n_tasks_assigned) || 0),
                 member_roles: roles,
                 availability: availabilityByMember.get(String(member.member_id)) || []
             };
