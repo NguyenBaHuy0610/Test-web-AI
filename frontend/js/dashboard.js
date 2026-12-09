@@ -16,6 +16,7 @@ const DOM = {
     messageInput: document.getElementById("messageInput"),
     chatSyncStatus: document.getElementById("chatSyncStatus"),
     sendButton: document.getElementById("sendButton"),
+    newChatButton: document.getElementById("newDashboardChatButton"),
     quickActions: document.getElementById("quickActions"),
     noEventCard: document.querySelector(".no-event-card"),
     createEventAction: document.querySelector(".event-card-action"),
@@ -641,7 +642,12 @@ function tlEditDraftCell(cell, task, field) {
             if (settled) return;
             settled = true;
             const value = input.value.trim();
-            if (!value) { alert("Tên công việc không được để trống."); cancel(); return; }
+            if (!value) {
+                if (window.AppFeedback?.toast) window.AppFeedback.toast("Tên công việc không được để trống.", "error");
+                else alert("Tên công việc không được để trống.");
+                cancel();
+                return;
+            }
             task.name = value;
             cell.innerHTML = originalHTML;
             const strong = cell.querySelector("strong");
@@ -668,7 +674,12 @@ function tlEditDraftCell(cell, task, field) {
             settled = true;
             if (!input.value) { cancel(); return; }
             const next = new Date(input.value);
-            if (Number.isNaN(next.getTime())) { alert("Ngày giờ chưa đúng."); cancel(); return; }
+            if (Number.isNaN(next.getTime())) {
+                if (window.AppFeedback?.toast) window.AppFeedback.toast("Ngày giờ chưa đúng.", "error");
+                else alert("Ngày giờ chưa đúng.");
+                cancel();
+                return;
+            }
             task.deadline = next;
             cell.textContent = tlFormatDraft(next);
         };
@@ -681,7 +692,11 @@ function tlEditDraftCell(cell, task, field) {
     }
     if (field === "assignee") {
         tlLoadWorkspaceMembers().then(members => {
-            if (!members.length) { alert("Không tải được danh sách thành viên."); return; }
+            if (!members.length) {
+                if (window.AppFeedback?.toast) window.AppFeedback.toast("Không tải được danh sách thành viên.", "error");
+                else alert("Không tải được danh sách thành viên.");
+                return;
+            }
             const select = document.createElement("select");
             select.className = "cell-editor-input";
             select.setAttribute("aria-label", "Người phụ trách");
@@ -1480,6 +1495,20 @@ function initializeChatEvents() {
         DOM.messageInput.style.height = `${Math.min(DOM.messageInput.scrollHeight, 120)}px`;
         saveDashboardChatDraft();
     });
+
+    DOM.newChatButton?.addEventListener("click", () => {
+        if (state.isSending) return;
+        state.conversationId = null;
+        clearOpenDashboardConversation();
+        state.messages = [];
+        state.pendingTimelinePlan = null;
+        clearPendingTimelinePlan();
+        DOM.chatMessages.innerHTML = INITIAL_DASHBOARD_CHAT_HTML;
+        DOM.messageInput.value = "";
+        DOM.messageInput.style.height = "";
+        clearDashboardChatDraft();
+        setChatSyncStatus("");
+    });
 }
 
 
@@ -1923,7 +1952,8 @@ function initializeKeyConfigButton() {
     btn?.addEventListener("click", async () => {
         const key = await window.GeminiService?.requestApiKey();
         if (key) {
-            alert("Đã cập nhật Gemini API Key thành công!");
+            if (window.AppFeedback?.toast) window.AppFeedback.toast("Đã cập nhật Gemini API Key thành công!");
+            else alert("Đã cập nhật Gemini API Key thành công!");
         }
         updateLabel();
     });
@@ -2026,7 +2056,15 @@ async function completeActiveEvent() {
     const button = DOM.completeEventButton;
     if (!event || !button || event.is_completed || button.disabled) return;
 
-    if (!window.confirm(`Xác nhận hoàn tất sự kiện "${event.event_label}"?`)) return;
+    const confirmed = window.AppFeedback?.confirm
+        ? await window.AppFeedback.confirm({
+            title: "Hoàn tất sự kiện",
+            message: `Xác nhận hoàn tất sự kiện "${event.event_label}"?`,
+            confirmText: "Hoàn tất",
+            cancelText: "Hủy"
+        })
+        : window.confirm(`Xác nhận hoàn tất sự kiện "${event.event_label}"?`);
+    if (!confirmed) return;
 
     button.disabled = true;
     button.textContent = "Đang cập nhật...";
@@ -2055,7 +2093,9 @@ async function completeActiveEvent() {
         console.error("Không thể hoàn tất sự kiện:", error);
         button.disabled = false;
         button.textContent = "Hoàn tất sự kiện";
-        window.alert(`Không thể hoàn tất sự kiện: ${error.message}`);
+        const msg = `Không thể hoàn tất sự kiện: ${error.message}`;
+        if (window.AppFeedback?.toast) window.AppFeedback.toast(msg, "error");
+        else window.alert(msg);
     }
 }
 

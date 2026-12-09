@@ -642,7 +642,16 @@ window.renderChatHistory = function (conversations) {
             event.preventDefault();
             event.stopPropagation();
             closeContextMenu();
-            if (!window.confirm(`Bạn có chắc chắn muốn xóa cuộc trò chuyện "${conversation.title}" không?`)) return;
+            const confirmed = window.AppFeedback?.confirm
+                ? await window.AppFeedback.confirm({
+                    title: "Xóa cuộc trò chuyện",
+                    message: `Bạn có chắc chắn muốn xóa cuộc trò chuyện "${conversation.title}" không?`,
+                    confirmText: "Xóa",
+                    cancelText: "Hủy",
+                    tone: "danger"
+                })
+                : window.confirm(`Bạn có chắc chắn muốn xóa cuộc trò chuyện "${conversation.title}" không?`);
+            if (!confirmed) return;
 
             try {
                 const userId = window.appUser?.id;
@@ -656,7 +665,9 @@ window.renderChatHistory = function (conversations) {
                 }));
             } catch (error) {
                 console.error("Không thể xóa cuộc trò chuyện:", error);
-                window.alert(`Không thể xóa cuộc trò chuyện: ${error.message || "Lỗi Supabase."}`);
+                const msg = `Không thể xóa cuộc trò chuyện: ${error.message || "Lỗi Supabase."}`;
+                if (window.AppFeedback?.toast) window.AppFeedback.toast(msg, "error");
+                else window.alert(msg);
             }
         });
 
@@ -692,7 +703,8 @@ function startDashboardRename(item, titleEl, conversation) {
         if (settled) return;
         const value = input.value.trim();
         if (!value) {
-            window.alert("Tên cuộc trò chuyện không được để trống.");
+            if (window.AppFeedback?.toast) window.AppFeedback.toast("Tên cuộc trò chuyện không được để trống.", "error");
+            else window.alert("Tên cuộc trò chuyện không được để trống.");
             input.focus();
             return;
         }
@@ -710,7 +722,9 @@ function startDashboardRename(item, titleEl, conversation) {
             input.replaceWith(titleEl);
         } catch (error) {
             console.error("Không thể đổi tên cuộc trò chuyện:", error);
-            window.alert(`Không thể đổi tên: ${error.message || "Lỗi Supabase."}`);
+            const msg = `Không thể đổi tên: ${error.message || "Lỗi Supabase."}`;
+            if (window.AppFeedback?.toast) window.AppFeedback.toast(msg, "error");
+            else window.alert(msg);
             input.replaceWith(titleEl);
         }
     };
@@ -723,47 +737,125 @@ function startDashboardRename(item, titleEl, conversation) {
     input.addEventListener("blur", () => { if (!settled) commit(); });
 }
 
-// Việc 7 — Thu gọn sidebar thành cột icon (desktop): bấm nút ở mép sidebar
-// để thu/mở; trạng thái lưu vào localStorage nên chuyển trang vẫn giữ.
-// Khi thu, chỉ còn icon, lia chuột vào icon thì hiện chữ (tooltip CSS).
 const SIDEBAR_COLLAPSED_KEY = "mediatask_sidebar_collapsed";
 
 function initializeSidebarCollapse(container) {
-    const toggle = container.querySelector("#sidebarCollapseToggle");
-    if (!toggle) return;
+    const brandToggle = container.querySelector("#sidebarBrandToggle");
+    let launcher = container.querySelector("#sidebarCollapseLauncher");
+    const mobileBackdrop = container.querySelector("#sidebarMobileBackdrop");
+    const isMobile = () => window.matchMedia("(max-width: 600px)").matches;
 
-    // Tooltip dự phòng (title của trình duyệt) lấy chữ từ nhãn của mục.
     container.querySelectorAll(".menu-item").forEach(item => {
         const label = item.querySelector("span")?.textContent?.trim();
         if (label) item.title = label;
     });
 
-    const apply = collapsed => {
-        document.documentElement.classList.toggle("sidebar-collapsed", collapsed);
-        toggle.setAttribute("aria-expanded", String(!collapsed));
-        toggle.setAttribute("aria-label", collapsed ? "Mở rộng sidebar" : "Thu gọn sidebar");
-        toggle.title = collapsed ? "Mở rộng sidebar" : "Thu gọn sidebar";
-        toggle.innerHTML = `<i data-lucide="${collapsed ? "panel-left-open" : "panel-left-close"}"></i>`;
-        window.lucide?.createIcons();
+    if (launcher) {
+        document.body.appendChild(launcher);
+    } else {
+        launcher = document.querySelector("#sidebarCollapseLauncher");
+    }
+    if (mobileBackdrop) document.body.appendChild(mobileBackdrop);
+    let wasMobile = isMobile();
+
+    const updateToggleLabels = () => {
+        const mobileOpen = document.body.classList.contains("mobile-sidebar-open");
+        const label = isMobile()
+            ? mobileOpen ? "Đóng menu" : "Mở toàn bộ menu"
+            : document.body.classList.contains("sidebar-collapsed")
+                ? "Mở sidebar"
+                : "Thu gọn sidebar";
+        brandToggle?.setAttribute("aria-label", label);
+        brandToggle?.setAttribute("title", label);
+        launcher?.setAttribute("aria-label", isMobile() ? "Mở toàn bộ menu" : "Mở sidebar");
+        launcher?.setAttribute("title", isMobile() ? "Mở toàn bộ menu" : "Mở sidebar");
+        if (isMobile()) {
+            brandToggle?.setAttribute("aria-expanded", String(mobileOpen));
+            launcher?.setAttribute("aria-expanded", String(mobileOpen));
+        }
     };
 
-    let collapsed = false;
-    try {
-        collapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1";
-    } catch (error) {
-        console.warn("Không thể đọc trạng thái thu gọn sidebar:", error);
-    }
-    apply(collapsed);
+    const setCollapsed = collapsed => {
+        document.body.classList.toggle("sidebar-collapsed", collapsed);
+        document.documentElement.classList.toggle("sidebar-collapsed", collapsed);
+        brandToggle?.setAttribute("aria-expanded", "true");
+        launcher?.setAttribute("aria-expanded", String(!collapsed));
+        updateToggleLabels();
 
-    toggle.addEventListener("click", () => {
-        collapsed = !collapsed;
         try {
             localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? "1" : "0");
         } catch (error) {
             console.warn("Không thể lưu trạng thái thu gọn sidebar:", error);
         }
-        apply(collapsed);
+    };
+
+    const setMobileHidden = (hidden, shouldFocus = true) => {
+        document.body.classList.toggle("mobile-sidebar-hidden", hidden);
+        document.documentElement.classList.toggle("mobile-sidebar-hidden", hidden);
+        document.body.classList.remove("mobile-sidebar-open");
+        document.documentElement.classList.remove("mobile-sidebar-open");
+        if (mobileBackdrop) mobileBackdrop.hidden = true;
+        brandToggle?.setAttribute("aria-expanded", String(!hidden));
+        launcher?.setAttribute("aria-expanded", String(!hidden));
+        updateToggleLabels();
+        if (shouldFocus) (hidden ? launcher : brandToggle)?.focus();
+    };
+
+    const setMobileOpen = (open, shouldFocus = true) => {
+        document.body.classList.toggle("mobile-sidebar-open", open);
+        document.documentElement.classList.toggle("mobile-sidebar-open", open);
+        document.body.classList.toggle("mobile-sidebar-hidden", !open);
+        document.documentElement.classList.toggle("mobile-sidebar-hidden", !open);
+        if (mobileBackdrop) mobileBackdrop.hidden = !open;
+        updateToggleLabels();
+        if (shouldFocus) (open ? brandToggle : launcher)?.focus();
+    };
+
+    brandToggle?.addEventListener("click", () => {
+        if (isMobile()) {
+            setMobileOpen(!document.body.classList.contains("mobile-sidebar-open"));
+            return;
+        }
+        setCollapsed(!document.body.classList.contains("sidebar-collapsed"));
     });
+
+    launcher?.addEventListener("click", () => {
+        if (isMobile()) {
+            setMobileOpen(true);
+            return;
+        }
+        setCollapsed(false);
+    });
+    mobileBackdrop?.addEventListener("click", () => setMobileOpen(false));
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape" && document.body.classList.contains("mobile-sidebar-open")) {
+            setMobileOpen(false);
+        }
+    });
+    window.addEventListener("resize", () => {
+        const mobileNow = isMobile();
+        if (!mobileNow) {
+            document.body.classList.remove("mobile-sidebar-open");
+            document.documentElement.classList.remove("mobile-sidebar-open");
+            if (mobileBackdrop) mobileBackdrop.hidden = true;
+            if (document.body.classList.contains("mobile-sidebar-hidden")) {
+                setMobileHidden(false, false);
+            }
+        } else if (!wasMobile) {
+            setMobileOpen(false, false);
+        }
+        wasMobile = mobileNow;
+        updateToggleLabels();
+    });
+
+    let isCollapsed = false;
+    try {
+        isCollapsed = localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1";
+    } catch (error) {
+        console.warn("Không thể đọc trạng thái thu gọn sidebar:", error);
+    }
+    setCollapsed(isCollapsed);
+    if (isMobile()) setMobileOpen(false, false);
 }
 
 function initializeChatHistoryToggle(container) {
@@ -799,7 +891,16 @@ function initializeChatHistoryToggle(container) {
     });
 
     clearButton?.addEventListener("click", async () => {
-        if (!window.confirm("Bạn có chắc chắn muốn xóa toàn bộ lịch sử chat trên trang chủ không?")) return;
+        const confirmed = window.AppFeedback?.confirm
+            ? await window.AppFeedback.confirm({
+                title: "Xóa toàn bộ lịch sử chat",
+                message: "Bạn có chắc chắn muốn xóa toàn bộ lịch sử chat trên trang chủ không?",
+                confirmText: "Xóa tất cả",
+                cancelText: "Hủy",
+                tone: "danger"
+            })
+            : window.confirm("Bạn có chắc chắn muốn xóa toàn bộ lịch sử chat trên trang chủ không?");
+        if (!confirmed) return;
 
         try {
             const userId = window.appUser?.id;
@@ -814,7 +915,9 @@ function initializeChatHistoryToggle(container) {
             }));
         } catch (error) {
             console.error("Không thể xóa lịch sử chat trang chủ:", error);
-            window.alert(`Không thể xóa lịch sử chat: ${error.message || "Lỗi Supabase."}`);
+            const msg = `Không thể xóa lịch sử chat: ${error.message || "Lỗi Supabase."}`;
+            if (window.AppFeedback?.toast) window.AppFeedback.toast(msg, "error");
+            else window.alert(msg);
         }
     });
     updateToggle();
@@ -1318,7 +1421,16 @@ async function initializeAceChatbot(container, user) {
             deleteButton.appendChild(deleteIcon);
             deleteButton.addEventListener("click", async () => {
                 if (isSending) return;
-                if (!window.confirm(`Bạn có chắc chắn muốn xóa cuộc trò chuyện "${conversation.title}" không?`)) return;
+                const confirmed = window.AppFeedback?.confirm
+                    ? await window.AppFeedback.confirm({
+                        title: "Xóa cuộc trò chuyện",
+                        message: `Bạn có chắc chắn muốn xóa cuộc trò chuyện "${conversation.title}" không?`,
+                        confirmText: "Xóa",
+                        cancelText: "Hủy",
+                        tone: "danger"
+                    })
+                    : window.confirm(`Bạn có chắc chắn muốn xóa cuộc trò chuyện "${conversation.title}" không?`);
+                if (!confirmed) return;
 
                 try {
                     await window.AceWidgetStore.remove(user.id, conversation.id);
@@ -1762,7 +1874,16 @@ async function initializeAceChatbot(container, user) {
     });
     clearHistoryButton?.addEventListener("click", async () => {
         if (isSending) return;
-        if (!window.confirm("Bạn có chắc chắn muốn xóa toàn bộ lịch sử trò chuyện với ACE không?")) return;
+        const confirmed = window.AppFeedback?.confirm
+            ? await window.AppFeedback.confirm({
+                title: "Xóa toàn bộ lịch sử ACE",
+                message: "Bạn có chắc chắn muốn xóa toàn bộ lịch sử trò chuyện với ACE không?",
+                confirmText: "Xóa tất cả",
+                cancelText: "Hủy",
+                tone: "danger"
+            })
+            : window.confirm("Bạn có chắc chắn muốn xóa toàn bộ lịch sử trò chuyện với ACE không?");
+        if (!confirmed) return;
 
         try {
             await window.AceWidgetStore.removeAll(user.id);

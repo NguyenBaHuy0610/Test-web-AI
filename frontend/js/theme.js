@@ -2,6 +2,15 @@
     const storageKey = "aecpt-theme";
     const themes = new Set(["light", "dark"]);
 
+    try {
+        document.documentElement.classList.toggle(
+            "sidebar-collapsed",
+            window.localStorage.getItem("mediatask_sidebar_collapsed") === "1"
+        );
+    } catch (error) {
+        console.warn("Không thể đọc trạng thái sidebar:", error);
+    }
+
     function getSavedTheme() {
         try {
             const theme = window.localStorage.getItem(storageKey);

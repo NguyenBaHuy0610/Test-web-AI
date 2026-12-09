@@ -7,6 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>Trang chủ | AECPT</title>
+    <link rel="icon" type="image/png" href="../assets/logo-pink-nobackground.png">
     <script src="../js/i18n.js"></script>
     <script src="../js/theme.js"></script>
 
@@ -14,16 +15,19 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800&display=swap"
           rel="stylesheet">
 
     <!-- CSS -->
-    <link rel="stylesheet" href="../styles/sidebar.css">
-    <link rel="stylesheet" href="../styles/dashboard.css">
+    <link rel="stylesheet" href="../styles/tokens.css?v=202612050001">
+    <link rel="stylesheet" href="../styles/sidebar.css?v=202612062202">
+    <link rel="stylesheet" href="../styles/dashboard.css?v=202612051607">
     <link rel="stylesheet" href="../styles/theme.css">
+    <link rel="stylesheet" href="../styles/cute.css?v=202612052033">
+    <link rel="stylesheet" href="../styles/app-feedback.css?v=202612051424">
 
     <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/lucide@0.468.0" defer></script>
 </head>
 
 <body>
@@ -45,11 +49,11 @@
 
             <!-- HEADER -->
 
-            <header class="topbar">
+            <header class="topbar tutorial-help-header-host">
 
                 <div class="topbar-info">
                     <h1>Trang chủ</h1>
-                    <p>Cùng trợ lý AI bắt đầu công việc của ban Multimedia.</p>
+                    <p>Cùng AI bắt đầu công việc.</p>
                 </div>
 
                 <button class="tutorial-help-button is-inline" id="tutorialHelpButton" type="button"
@@ -86,7 +90,10 @@
                     <div class="active-event-card" id="activeEventCard" style="display: none;">
                         <div class="active-event-header">
                             <div class="active-event-heading">
-                                <span class="active-event-badge"><span class="status-dot"></span> Sự kiện đang chọn</span>
+                                <span class="active-event-badge">
+                                    <span class="status-dot"></span>
+                                    <span class="active-event-badge-label">Sự kiện đang chọn</span>
+                                </span>
                                 <strong id="activeEventName" class="active-event-name">Event</strong>
                             </div>
                             <div class="active-event-header-actions">
@@ -124,6 +131,11 @@
                                 <strong>Trợ lý AI</strong>
                                 <small>Đồng hành cùng sự kiện của bạn</small>
                             </span>
+                            <button class="new-chat-button" id="newDashboardChatButton"
+                                    type="button" aria-label="Tạo khung chat mới"
+                                    title="Tạo khung chat mới">
+                                <i data-lucide="plus"></i>
+                            </button>
                         </header>
 
                         <div class="chat-panel-content">
@@ -381,6 +393,7 @@
     <!-- Supabase Connection -->
     <script src="../js/supabase.js"></script>
 
+    <script src="../js/app-feedback.js?v=202612051424"></script>
     <!-- Shared Sidebar -->
     <script src="../js/sidebar.js"></script>
 

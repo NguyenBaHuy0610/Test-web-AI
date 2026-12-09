@@ -510,7 +510,9 @@
             if (matchingEntry) {
                 showTaskDetail(matchingEntry[0], requestedTaskId);
             } else {
-                alert("Không tìm thấy công việc trong lịch sử sự kiện.");
+                const msg = "Không tìm thấy công việc trong lịch sử sự kiện.";
+                if (window.AppFeedback?.toast) window.AppFeedback.toast(msg, "error");
+                else alert(msg);
             }
         }
     }

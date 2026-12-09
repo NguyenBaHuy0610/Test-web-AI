@@ -205,6 +205,28 @@ function renderTeamUpcomingTaskAlert() {
     }).join("");
 
     refreshIcons();
+    syncResponsiveTableLabels(el.tableBody);
+}
+
+function syncResponsiveTableLabels(tbody) {
+    const table = tbody?.closest("table");
+    if (!table) return;
+
+    const labels = [...table.querySelectorAll("thead th")].map(cell =>
+        cell.textContent.trim() || cell.getAttribute("aria-label") || ""
+    );
+    [...tbody.rows].forEach(row => [...row.cells].forEach((cell, index) => {
+        if (cell.colSpan > 1) return;
+        cell.dataset.label = labels[index] || "";
+    }));
+}
+
+function notifyFeedback(message, type = "error") {
+    if (window.AppFeedback?.toast) {
+        window.AppFeedback.toast(message, type);
+    } else {
+        window.alert(message);
+    }
 }
 
 function normalizeTask(task, assignments, attachments, event = null) {
@@ -556,6 +578,28 @@ async function loadMyTasks() {
     }
 
     refreshIcons();
+    syncResponsiveTableLabels(el.tableBody);
+}
+
+function syncResponsiveTableLabels(tbody) {
+    const table = tbody?.closest("table");
+    if (!table) return;
+
+    const labels = [...table.querySelectorAll("thead th")].map(cell =>
+        cell.textContent.trim() || cell.getAttribute("aria-label") || ""
+    );
+    [...tbody.rows].forEach(row => [...row.cells].forEach((cell, index) => {
+        if (cell.colSpan > 1) return;
+        cell.dataset.label = labels[index] || "";
+    }));
+}
+
+function notifyFeedback(message, type = "error") {
+    if (window.AppFeedback?.toast) {
+        window.AppFeedback.toast(message, type);
+    } else {
+        window.alert(message);
+    }
 }
 
 function showTaskLoadError(message) {
@@ -762,6 +806,28 @@ function renderTaskTable() {
     el.nextPage.disabled = state.page >= totalPages;
 
     refreshIcons();
+    syncResponsiveTableLabels(el.tableBody);
+}
+
+function syncResponsiveTableLabels(tbody) {
+    const table = tbody?.closest("table");
+    if (!table) return;
+
+    const labels = [...table.querySelectorAll("thead th")].map(cell =>
+        cell.textContent.trim() || cell.getAttribute("aria-label") || ""
+    );
+    [...tbody.rows].forEach(row => [...row.cells].forEach((cell, index) => {
+        if (cell.colSpan > 1) return;
+        cell.dataset.label = labels[index] || "";
+    }));
+}
+
+function notifyFeedback(message, type = "error") {
+    if (window.AppFeedback?.toast) {
+        window.AppFeedback.toast(message, type);
+    } else {
+        window.alert(message);
+    }
 }
 
 /* ==========================================
@@ -775,6 +841,28 @@ function openModal(modal) {
     document.body.classList.add("modal-open");
 
     refreshIcons();
+    syncResponsiveTableLabels(el.tableBody);
+}
+
+function syncResponsiveTableLabels(tbody) {
+    const table = tbody?.closest("table");
+    if (!table) return;
+
+    const labels = [...table.querySelectorAll("thead th")].map(cell =>
+        cell.textContent.trim() || cell.getAttribute("aria-label") || ""
+    );
+    [...tbody.rows].forEach(row => [...row.cells].forEach((cell, index) => {
+        if (cell.colSpan > 1) return;
+        cell.dataset.label = labels[index] || "";
+    }));
+}
+
+function notifyFeedback(message, type = "error") {
+    if (window.AppFeedback?.toast) {
+        window.AppFeedback.toast(message, type);
+    } else {
+        window.alert(message);
+    }
 }
 
 function closeModal(modal) {
@@ -1168,7 +1256,16 @@ async function deleteTaskAttachment(attachmentId, button) {
         String(item.attachment_id) === String(attachmentId) &&
         String(item.uploaded_by) === String(state.memberId)
     );
-    if (!attachment || !window.confirm(`Xóa link "${attachment.file_name || "Link bài làm"}"?`)) return;
+    const confirmed = attachment && (window.AppFeedback?.confirm
+        ? await window.AppFeedback.confirm({
+            title: "Xóa link bài làm",
+            message: `Xóa link "${attachment.file_name || "Link bài làm"}"?`,
+            confirmText: "Xóa",
+            cancelText: "Hủy",
+            tone: "danger"
+        })
+        : window.confirm(`Xóa link "${attachment.file_name || "Link bài làm"}"?`));
+    if (!attachment || !confirmed) return;
 
     button.disabled = true;
     button.textContent = "Đang xóa...";
@@ -1250,7 +1347,7 @@ async function submitProgress(event) {
 
     } catch (error) {
         console.error("Lỗi cập nhật tiến độ:", error);
-        alert(`Không thể cập nhật trạng thái: ${error.message}`);
+        notifyFeedback(`Không thể cập nhật trạng thái: ${error.message}`);
 
     } finally {
         submitButton.disabled = false;
@@ -1266,7 +1363,7 @@ async function submitProgress(event) {
 async function markTaskComplete() {
     if (!state.selectedTask) return;
     if (!state.isTeamLeader) {
-        alert("Chỉ trưởng nhóm mới có thể đánh dấu công việc hoàn thành.");
+        notifyFeedback("Chỉ trưởng nhóm mới có thể đánh dấu công việc hoàn thành.");
         return;
     }
 
@@ -1279,7 +1376,7 @@ async function markTaskComplete() {
 
     } catch (error) {
         console.error("Lỗi hoàn thành công việc:", error);
-        alert(`Không thể cập nhật trạng thái: ${error.message}`);
+        notifyFeedback(`Không thể cập nhật trạng thái: ${error.message}`);
 
     } finally {
         button.disabled = false;
@@ -1304,7 +1401,7 @@ async function startTask() {
     } catch (error) {
         console.error("Lỗi bắt đầu công việc:", error);
 
-        alert(`Không thể cập nhật trạng thái: ${error.message}`);
+        notifyFeedback(`Không thể cập nhật trạng thái: ${error.message}`);
 
     } finally {
         button.disabled = false;
@@ -1404,7 +1501,7 @@ document.addEventListener("submit", event => {
     if (event.target.id === "submissionLinkForm") {
         saveTaskSubmissionLink(event).catch(error => {
             console.error("Lỗi lưu link bài làm:", error);
-            alert(`Không thể lưu link bài làm: ${error.message}`);
+            notifyFeedback(`Không thể lưu link bài làm: ${error.message}`);
         });
     }
 });

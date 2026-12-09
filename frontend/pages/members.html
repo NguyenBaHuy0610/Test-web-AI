@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>Thành viên | AECPT</title>
+    <link rel="icon" type="image/png" href="../assets/logo-pink-nobackground.png">
     <script src="../js/i18n.js"></script>
     <script src="../js/theme.js"></script>
 
@@ -13,18 +14,19 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
-    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
-        rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800&display=swap"
         rel="stylesheet">
 
     <!-- CSS -->
-    <link rel="stylesheet" href="../styles/sidebar.css">
-    <link rel="stylesheet" href="../styles/members.css">
+    <link rel="stylesheet" href="../styles/tokens.css?v=202612050001">
+    <link rel="stylesheet" href="../styles/sidebar.css?v=202612062202">
+    <link rel="stylesheet" href="../styles/members.css?v=202612051607">
     <link rel="stylesheet" href="../styles/theme.css">
+    <link rel="stylesheet" href="../styles/cute.css?v=202612052033">
+    <link rel="stylesheet" href="../styles/app-feedback.css?v=202612051424">
 
     <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/lucide@0.468.0" defer></script>
 
 </head>
 
@@ -59,7 +61,7 @@
 
                 </div>
 
-                <div class="header-actions">
+                <div class="header-actions tutorial-help-action-host">
 
                     <div class="search-box">
 
@@ -187,7 +189,7 @@
 
                 <div class="member-table-wrapper">
 
-                    <table class="member-table">
+                    <table class="member-table mobile-card-table">
 
                         <thead>
 
@@ -592,7 +594,7 @@
          JAVASCRIPT
     =============================== -->
 
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="../js/app-feedback.js?v=202612051424"></script>
     <script src="../js/sidebar.js"></script>
 
     <!-- Supabase Library -->
@@ -604,7 +606,9 @@
     <script src="../js/members.js"></script>
 
     <script>
-        lucide.createIcons();
+        document.addEventListener("DOMContentLoaded", function () {
+            window.lucide?.createIcons();
+        });
     </script>
 
 </body>

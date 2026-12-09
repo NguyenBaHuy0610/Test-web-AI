@@ -1401,10 +1401,9 @@
 
         elements.personalBtn?.addEventListener("click", () => {
             if (!state.currentMemberId) {
-                alert(
-                    "Tài khoản chưa được liên kết với thành viên. " +
-                    "Hãy kiểm tra bảng team_members và quyền SELECT của RLS."
-                );
+                const msg = "Tài khoản chưa được liên kết với thành viên. Hãy kiểm tra bảng team_members và quyền SELECT của RLS.";
+                if (window.AppFeedback?.toast) window.AppFeedback.toast(msg, "error");
+                else alert(msg);
                 return;
             }
 

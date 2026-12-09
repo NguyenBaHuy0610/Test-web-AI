@@ -559,11 +559,29 @@
 
       if (task && shouldScrollToTask) {
         if (!scrollToTaskRow(task.task_id)) {
-          alert("Không tìm thấy công việc trong danh sách đang hiển thị.");
+          notifyFeedback("Không tìm thấy công việc trong danh sách đang hiển thị.");
         }
       } else if (task) openDetail(task.task_id);
-      else alert("Không tìm thấy công việc hoặc công việc không còn thuộc sự kiện đang hoạt động.");
+      else notifyFeedback("Không tìm thấy công việc hoặc công việc không còn thuộc sự kiện đang hoạt động.");
     }
+  }
+
+  function notifyFeedback(message, type = "error") {
+    if (window.AppFeedback?.toast) window.AppFeedback.toast(message, type);
+    else window.alert(message);
+  }
+
+  function syncResponsiveTableLabels(tbody) {
+    const table = tbody?.closest("table");
+    if (!table) return;
+
+    const labels = [...table.querySelectorAll("thead th")].map(cell =>
+      cell.textContent.trim() || cell.getAttribute("aria-label") || ""
+    );
+    [...tbody.rows].forEach(row => [...row.cells].forEach((cell, index) => {
+      if (cell.colSpan > 1) return;
+      cell.dataset.label = labels[index] || "";
+    }));
   }
 
   function scrollToTaskRow(taskId) {
@@ -694,6 +712,7 @@
     text(dom.pageLabel, `${state.page} / ${pages}`);
     if (dom.previous) dom.previous.disabled = state.page <= 1;
     if (dom.next) dom.next.disabled = state.page >= pages;
+    syncResponsiveTableLabels(dom.tbody);
     if (window.lucide) window.lucide.createIcons();
   }
 
@@ -899,7 +918,7 @@
     event.preventDefault();
     const task = state.selected;
     if (!state.isTeamLeader) {
-      alert("Chỉ trưởng nhóm mới có thể cập nhật trạng thái trong Danh sách công việc.");
+      notifyFeedback("Chỉ trưởng nhóm mới có thể cập nhật trạng thái trong Danh sách công việc.");
       return;
     }
     if (!task) return;
@@ -912,11 +931,11 @@
       .select("task_id");
     if (taskError) {
       console.error("[task-list] Không thể cập nhật trạng thái công việc:", taskError);
-      alert(`Không thể cập nhật trạng thái công việc: ${taskError.message}`);
+      notifyFeedback(`Không thể cập nhật trạng thái công việc: ${taskError.message}`);
       return;
     }
     if (!taskData?.length) {
-      alert("Không có công việc nào được cập nhật. Kiểm tra quyền truy cập của trưởng nhóm.");
+      notifyFeedback("Không có công việc nào được cập nhật. Kiểm tra quyền truy cập của trưởng nhóm.");
       return;
     }
 
@@ -933,7 +952,7 @@
         closeModal(dom.progressModal);
         closeModal(dom.detailModal);
         await loadData();
-        alert(
+        notifyFeedback(
           `Đã cập nhật trạng thái công việc, nhưng không thể đồng bộ trạng thái phân công${assignmentError ? `: ${assignmentError.message}` : "."}`
         );
         return;
@@ -1003,7 +1022,7 @@
       if (restore) cell.innerHTML = originalHTML;
     };
     activeCellEditor = { cell, finish };
-    const fail = message => { alert(message); finish(); };
+    const fail = message => { notifyFeedback(message); finish(); };
     const done = async () => { finish(false); await loadData(); };
 
     if (column === "name") {
@@ -1018,7 +1037,7 @@
       const commit = async () => {
         if (settled) return;
         const value = input.value.trim();
-        if (!value) { alert("Tên công việc không được để trống."); input.focus(); return; }
+        if (!value) { notifyFeedback("Tên công việc không được để trống."); input.focus(); return; }
         if (value === (task.task_title || "")) { finish(); return; }
         input.disabled = true;
         const { error } = await state.db.from("tasks").update({ task_title: value }).eq("task_id", task.task_id);
@@ -1035,7 +1054,7 @@
 
     if (column === "deadline") {
       if (isLiveTask(task)) {
-        alert("Task live (vd: chụp hình tại ngày on-air) có deadline = ngày on-air, không sửa riêng deadline được.");
+        notifyFeedback("Task live (vd: chụp hình tại ngày on-air) có deadline = ngày on-air, không sửa riêng deadline được.");
         finish();
         return;
       }
@@ -1048,10 +1067,10 @@
       input.focus();
       const commit = async () => {
         if (settled) return;
-        if (!input.value) { alert("Chọn ngày giờ deadline."); input.focus(); return; }
+        if (!input.value) { notifyFeedback("Chọn ngày giờ deadline."); input.focus(); return; }
         const [date, time] = input.value.split("T");
         const iso = vnDateTimeToISO(date, time);
-        if (!iso) { alert("Ngày giờ deadline chưa đúng."); input.focus(); return; }
+        if (!iso) { notifyFeedback("Ngày giờ deadline chưa đúng."); input.focus(); return; }
         if (task.package_deadline_date === date && (task.package_deadline_time || "22:00") === time) { finish(); return; }
         input.disabled = true;
         const { error } = await state.db.from("tasks").update({
@@ -1108,7 +1127,7 @@
     if (column === "assignee") {
       const assignments = task.assignments || [];
       if (!assignments.length) {
-        alert("Task này chưa có phân công nào để sửa.");
+        notifyFeedback("Task này chưa có phân công nào để sửa.");
         finish();
         return;
       }
@@ -1190,12 +1209,12 @@
     if (!detailEditableFields(task).includes(field)) return;
     let settled = false;
     const cancel = () => { if (settled) return; settled = true; activeDetailEditor = null; renderDetail(task); };
-    const fail = message => { alert(message); cancel(); };
+    const fail = message => { notifyFeedback(message); cancel(); };
     const done = async () => {
       if (settled) return;
       settled = true; activeDetailEditor = null;
       try { await refreshDetailAfterSave(task.task_id); }
-      catch (error) { alert(`Đã lưu nhưng không tải lại được chi tiết: ${error.message || "Lỗi không xác định."}`); renderDetail(task); }
+      catch (error) { notifyFeedback(`Đã lưu nhưng không tải lại được chi tiết: ${error.message || "Lỗi không xác định."}`); renderDetail(task); }
     };
     activeDetailEditor = { field, finish: cancel };
 
@@ -1213,7 +1232,7 @@
       const commit = async () => {
         if (settled) return;
         const value = input.value.trim();
-        if (!value) { alert("Tên công việc không được để trống."); input.focus(); return; }
+        if (!value) { notifyFeedback("Tên công việc không được để trống."); input.focus(); return; }
         if (value === (task.task_title || "")) { cancel(); return; }
         input.disabled = true;
         const { error } = await state.db.from("tasks").update({ task_title: value }).eq("task_id", task.task_id);
@@ -1240,10 +1259,10 @@
       input.focus();
       const commit = async () => {
         if (settled) return;
-        if (!input.value) { alert("Chọn ngày giờ deadline."); input.focus(); return; }
+        if (!input.value) { notifyFeedback("Chọn ngày giờ deadline."); input.focus(); return; }
         const [date, time] = input.value.split("T");
         const iso = vnDateTimeToISO(date, time);
-        if (!iso) { alert("Ngày giờ deadline chưa đúng."); input.focus(); return; }
+        if (!iso) { notifyFeedback("Ngày giờ deadline chưa đúng."); input.focus(); return; }
         if (task.package_deadline_date === date && (task.package_deadline_time || "22:00") === time) { cancel(); return; }
         input.disabled = true;
         const { error } = await state.db.from("tasks").update({

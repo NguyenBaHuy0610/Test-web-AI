@@ -1,44 +1,3 @@
-:root[data-theme="dark"] {
-    color-scheme: dark;
-    --primary: #7486f4;
-    --primary-dark: #a8b5ff;
-    --primary-light: #293452;
-    --primary-soft: #242f49;
-    --primary-hover: #8393ff;
-    --background: #151a24;
-    --white: #1d2532;
-    --surface: #1d2532;
-    --surface-secondary: #252f3e;
-    --text-primary: #e8edf5;
-    --text-secondary: #b0bbcb;
-    --text-muted: #8e9aad;
-    --border: #394659;
-    --border-dark: #4b5a70;
-    --border-color: #394659;
-    --bg-secondary: #252f3e;
-    --success: #55c99a;
-    --success-light: #1d3b32;
-    --success-bg: #1d3b32;
-    --warning: #e9b957;
-    --warning-bg: #45391f;
-    --danger: #f07f89;
-    --danger-bg: #442a31;
-    --info: #8aa8f5;
-    --info-bg: #253452;
-    --setting-primary: #7486f4;
-    --setting-primary-dark: #a8b5ff;
-    --setting-primary-light: #293452;
-    --setting-background: #151a24;
-    --setting-surface: #1d2532;
-    --setting-text: #e8edf5;
-    --setting-muted: #b0bbcb;
-    --setting-border: #394659;
-    --setting-success: #55c99a;
-    --setting-danger: #f07f89;
-    --setting-danger-bg: #442a31;
-    --setting-switch-off: #475569;
-}
-
 html[data-theme="dark"] body,
 html[data-theme="dark"] .main-content,
 html[data-theme="dark"] .app-layout,
@@ -48,7 +7,7 @@ html[data-theme="dark"] .settings-page,
 html[data-theme="dark"] .history-page,
 html[data-theme="dark"] .calendar-page,
 html[data-theme="dark"] .task-list-page {
-    background-color: var(--background) !important;
+    background-color: var(--background);
     color: var(--text-primary);
 }
 
@@ -61,7 +20,7 @@ html[data-theme="dark"] [class*="-modal"]:not(.event-modal-backdrop):not(.histor
 html[data-theme="dark"] [class*="table-card"],
 html[data-theme="dark"] [class*="table-wrapper"],
 html[data-theme="dark"] [class*="popover"] {
-    background-color: var(--surface) !important;
+    background-color: var(--surface);
     color: var(--text-primary);
     border-color: var(--border);
 }
@@ -96,7 +55,7 @@ html[data-theme="dark"] body .field-error,
 html[data-theme="dark"] body .error-message,
 html[data-theme="dark"] body .form-feedback.is-error,
 html[data-theme="dark"] body .availability-message.is-error {
-    color: #ff9aa3;
+    color: var(--palette-color-ff9aa3);
 }
 
 html[data-theme="dark"] body input,
@@ -192,7 +151,7 @@ html[data-theme="dark"] .notification-detail-dialog footer button {
 
 html[data-theme="dark"] .notification-detail-dialog footer .notification-detail-task-button {
     background-color: var(--primary);
-    color: #fff;
+    color: var(--palette-color-fff);
     border-color: var(--primary);
 }
 
@@ -207,7 +166,7 @@ html[data-theme="dark"] [class*="table"] tbody tr:hover {
 }
 
 html[data-theme="dark"] .member-table tbody tr.current-user-member td {
-    border-color: #D4A017;
+    border-color: var(--palette-color-d4a017);
 }
 
 html[data-theme="dark"] .ace-chatbot-welcome,
@@ -239,7 +198,7 @@ html[data-theme="dark"] .timeline-preview-card {
 
 html[data-theme="dark"] .message-row.user .message-bubble,
 html[data-theme="dark"] .message-avatar.user-avatar-small {
-    background-color: #303b4c;
+    background-color: var(--palette-color-3d2c40);
     color: var(--text-primary);
 }
 
@@ -263,37 +222,37 @@ html[data-theme="dark"] .active-event-pill.strict-pill {
 }
 
 html[data-theme="dark"] .team-deadline-alert {
-    background-color: #352e1f;
-    border-color: #65532d;
+    background-color: var(--palette-color-352e1f);
+    border-color: var(--palette-color-65532d);
 }
 
 html[data-theme="dark"] .team-deadline-item {
     background-color: var(--surface-secondary);
-    border-color: #65532d;
+    border-color: var(--palette-color-65532d);
     color: var(--text-primary);
 }
 
 html[data-theme="dark"] .team-deadline-item:hover {
-    background-color: #3d3524;
+    background-color: var(--palette-color-3d3524);
 }
 
 html[data-theme="dark"] .team-deadline-heading h2,
 html[data-theme="dark"] .team-deadline-count {
-    color: #f0cc75;
+    color: var(--palette-color-f0cc75);
 }
 
 html[data-theme="dark"] .team-deadline-heading p {
-    color: #cfbc8a;
+    color: var(--palette-color-cfbc8a);
 }
 
 html[data-theme="dark"] .team-deadline-icon,
 html[data-theme="dark"] .team-deadline-count {
-    background-color: #493c22;
+    background-color: var(--palette-color-493c22);
 }
 
 html[data-theme="dark"] .team-deadline-icon,
 html[data-theme="dark"] .team-deadline-task-due strong {
-    color: #f0cc75;
+    color: var(--palette-color-f0cc75);
 }
 
 html[data-theme="dark"] .search-box input,
@@ -388,12 +347,12 @@ html[data-theme="dark"] .event-modal-field textarea {
 
 html[data-theme="dark"] .team-deadline-empty {
     background-color: var(--surface-secondary);
-    border-color: #65532d;
+    border-color: var(--palette-color-65532d);
     color: var(--text-secondary);
 }
 
 html[data-theme="dark"] .member-table tbody tr.current-user-member td {
-    background-color: #352e1f;
+    background-color: var(--palette-color-352e1f);
     color: var(--text-primary);
 }
 
@@ -481,7 +440,7 @@ html[data-theme="dark"] .task-attachment-delete {
 }
 
 html[data-theme="dark"] .task-attachment-delete:hover {
-    background-color: #512d35;
+    background-color: var(--palette-color-5c2c39);
     border-color: var(--danger);
 }
 
@@ -537,7 +496,7 @@ html[data-theme="dark"] .upcoming-task-progress {
 
 html[data-theme="dark"] .event-modal-backdrop,
 html[data-theme="dark"] .history-task-modal {
-    background-color: rgba(8, 12, 20, 0.68);
+    background-color: rgba(20, 8, 18, 0.7);
 }
 
 html[data-theme="dark"] .add-member-btn,
@@ -549,7 +508,7 @@ html[data-theme="dark"] .status-tab.active:not(.overdue-status-tab),
 html[data-theme="dark"] .comment-form button,
 html[data-theme="dark"] .primary-action,
 html[data-theme="dark"] .overdue-status-tab.active {
-    color: #fff;
+    color: var(--palette-color-fff);
 }
 
 html[data-theme="dark"] .group-chip {

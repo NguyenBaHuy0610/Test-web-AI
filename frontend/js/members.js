@@ -496,6 +496,27 @@ function canUpdateMember(memberId) {
 }
 
 
+function syncResponsiveTableLabels(tbody) {
+    const table = tbody?.closest("table");
+    if (!table) return;
+
+    const labels = [...table.querySelectorAll("thead th")].map(cell =>
+        cell.textContent.trim() || cell.getAttribute("aria-label") || ""
+    );
+    [...tbody.rows].forEach(row => [...row.cells].forEach((cell, index) => {
+        if (cell.colSpan > 1) return;
+        cell.dataset.label = labels[index] || "";
+    }));
+}
+
+function notifyFeedback(message, type = "info") {
+    if (window.AppFeedback?.toast) {
+        window.AppFeedback.toast(message, type);
+    } else {
+        window.alert(message);
+    }
+}
+
 /* =====================================================
    6. RENDER MEMBER TABLE
 ===================================================== */
@@ -597,6 +618,8 @@ function renderMembers() {
         DOM.tableBody.appendChild(row);
 
     });
+
+    syncResponsiveTableLabels(DOM.tableBody);
 
     updateTableInfo(filteredMembers.length);
 
@@ -1087,7 +1110,7 @@ async function handleWorkspaceInvitationAction(event) {
         await loadMembers();
     } catch (error) {
         console.error("Không thể cập nhật lời mời workspace:", error);
-        window.alert("Không thể cập nhật lời mời. Vui lòng kiểm tra quyền truy cập Supabase.");
+        notifyFeedback("Không thể cập nhật lời mời. Vui lòng kiểm tra quyền truy cập Supabase.", "error");
         button.disabled = false;
     }
 }
@@ -1518,15 +1541,15 @@ document.addEventListener("click", event => {
 function openRemoveMemberConfirmation(memberId, button) {
     const member = members.find(item => String(item.id) === String(memberId));
     if (!member) {
-        window.alert("Không tìm thấy thành viên cần xóa.");
+        notifyFeedback("Không tìm thấy thành viên cần xóa.", "error");
         return;
     }
     if (!currentUserCanManageWorkspace) {
-        window.alert("Chỉ trưởng nhóm mới có thể xóa thành viên khác khỏi workspace.");
+        notifyFeedback("Chỉ trưởng nhóm mới có thể xóa thành viên khác khỏi workspace.", "error");
         return;
     }
     if (String(memberId) === String(currentAccountMemberId)) {
-        window.alert("Bạn không thể tự xóa mình khỏi workspace.");
+        notifyFeedback("Bạn không thể tự xóa mình khỏi workspace.", "error");
         return;
     }
 
@@ -1574,10 +1597,10 @@ async function removeWorkspaceMember(memberId, button) {
         DOM.detailPanel.hidden = true;
         currentMemberId = null;
         await loadMembers();
-        window.alert(`${member.name || "Thành viên"} đã được xóa khỏi workspace.`);
+        notifyFeedback(`${member.name || "Thành viên"} đã được xóa khỏi workspace.`, "success");
     } catch (error) {
         console.error("Không thể xóa thành viên khỏi workspace:", error);
-        window.alert(`Không thể xóa thành viên khỏi workspace: ${error.message || "Lỗi Supabase không xác định."}`);
+        notifyFeedback(`Không thể xóa thành viên khỏi workspace: ${error.message || "Lỗi Supabase không xác định."}`, "error");
     } finally {
         if (button.isConnected) {
             button.disabled = false;
@@ -1678,9 +1701,9 @@ if (DOM.addForm) {
             DOM.addForm.reset();
             await loadMembers();
             closeAddMemberModal();
-            window.alert(result.requiresEmailConfirmation
+            notifyFeedback(result.requiresEmailConfirmation
                 ? "Đã tạo tài khoản và thêm vào workspace. Thành viên cần xác nhận email trước khi đăng nhập."
-                : "Đã tạo tài khoản và thêm thành viên vào workspace.");
+                : "Đã tạo tài khoản và thêm thành viên vào workspace.", "success");
         } catch (error) {
             console.error("Không thể tạo tài khoản thành viên:", error);
             setInvitationFeedback(
@@ -1707,7 +1730,7 @@ if (DOM.updateForm) {
 
         if (!currentMemberId) return;
         if (!canUpdateMember(currentMemberId)) {
-            alert("Bạn chỉ có thể cập nhật thông tin của chính mình.");
+            notifyFeedback("Bạn chỉ có thể cập nhật thông tin của chính mình.", "error");
             closeUpdateMemberModal();
             return;
         }
@@ -1721,7 +1744,7 @@ if (DOM.updateForm) {
         );
 
         if (!member) {
-            alert("Không tìm thấy thành viên cần cập nhật.");
+            notifyFeedback("Không tìm thấy thành viên cần cập nhật.", "error");
             return;
         }
         if (!memberName) {
@@ -1826,7 +1849,7 @@ if (DOM.updateForm) {
 
         } catch (error) {
             console.error("Không thể cập nhật thành viên:", error);
-            alert(`Không thể cập nhật thông tin: ${error.message || "Lỗi Supabase không xác định."}`);
+            notifyFeedback(`Không thể cập nhật thông tin: ${error.message || "Lỗi Supabase không xác định."}`, "error");
         } finally {
             if (submitButton) {
                 submitButton.disabled = false;
