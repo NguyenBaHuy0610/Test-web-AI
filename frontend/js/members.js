@@ -2365,11 +2365,13 @@ async function handleEventMemberAction(event) {
                 await loadEventMemberRows();
             } else if (data?.status === "blocked_last_leader") {
                 setEventMemberFeedback("Không thể xóa trưởng nhóm duy nhất của sự kiện. Hãy thêm một trưởng nhóm khác trước.", "error");
+                renderEventMembers();
             } else if (data?.status === "blocked_open_tasks") {
                 setEventMemberFeedback(
                     `Chưa xóa được: thành viên còn ${data.open_tasks || 0} việc chưa xong và ${data.backup_tasks || 0} việc dự phòng trong sự kiện. Hãy chuyển việc cho người khác trước.`,
                     "error"
                 );
+                renderEventMembers();
             } else {
                 setEventMemberFeedback("Thành viên không còn trong danh sách sự kiện.", "error");
                 await loadEventMemberRows();
@@ -2377,6 +2379,7 @@ async function handleEventMemberAction(event) {
         } catch (error) {
             console.error("Không thể xóa thành viên khỏi sự kiện:", error);
             setEventMemberFeedback(error.message || "Không xóa được thành viên.", "error");
+            renderEventMembers();
         } finally {
             eventMembersState.busy = false;
         }
