@@ -262,6 +262,171 @@
 
             </section>
 
+            <!-- ==============================
+                 EVENT MEMBERS (multi-event step 3)
+            =============================== -->
+
+            <section class="member-section event-members-section" id="eventMembersSection">
+
+                <div class="table-heading">
+
+                    <div class="table-title">
+
+                        <h3>Thành viên theo sự kiện</h3>
+
+                        <span id="eventMemberCount">Đang tải...</span>
+
+                    </div>
+
+                    <select
+                        id="eventMemberEventSelect"
+                        class="event-member-select"
+                        aria-label="Chọn sự kiện"
+                    ></select>
+
+                </div>
+
+                <p class="event-members-hint" id="eventMembersHint"></p>
+
+                <div class="member-table-wrapper">
+
+                    <table class="member-table mobile-card-table">
+
+                        <thead>
+
+                            <tr>
+
+                                <th>Thành viên</th>
+
+                                <th>Email</th>
+
+                                <th>Nhóm chức năng</th>
+
+                                <th>Vai trò sự kiện</th>
+
+                                <th>Thao tác</th>
+
+                            </tr>
+
+                        </thead>
+
+                        <tbody id="eventMemberTableBody"></tbody>
+
+                    </table>
+
+                    <div
+                        class="member-empty-state"
+                        id="eventMemberEmptyState"
+                        hidden
+                    >
+
+                        <i data-lucide="calendar-users"></i>
+
+                        <h3>Sự kiện chưa có danh sách thành viên</h3>
+
+                        <p>
+                            Sự kiện này đang dùng cầu nối cũ: mọi thành viên
+                            workspace đều thấy được. Thêm thành viên đầu tiên
+                            để bật luật mới — chỉ người trong danh sách mới
+                            thấy sự kiện.
+                        </p>
+
+                    </div>
+
+                </div>
+
+                <form id="eventMemberAddForm" class="event-member-form">
+
+                    <div class="form-group">
+                        <label for="eventMemberEmail">Email</label>
+                        <input
+                            type="email"
+                            id="eventMemberEmail"
+                            placeholder="email@vidu.vn"
+                            maxlength="254"
+                            required
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="eventMemberName">Họ và tên (chỉ cần khi tạo tài khoản mới)</label>
+                        <input
+                            type="text"
+                            id="eventMemberName"
+                            placeholder="Nhập họ và tên"
+                            maxlength="100"
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="eventMemberFunction">Nhóm chức năng</label>
+                        <select id="eventMemberFunction" required>
+                            <option value="content">Content</option>
+                            <option value="design">Design</option>
+                            <option value="photo">Photo</option>
+                            <option value="edit">Edit</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="eventMemberRole">Vai trò sự kiện</label>
+                        <select id="eventMemberRole" required>
+                            <option value="member" selected>Thành viên</option>
+                            <option value="leader">Trưởng nhóm</option>
+                        </select>
+                    </div>
+
+                    <div class="event-member-form-actions">
+                        <button type="submit" class="save-btn" id="eventMemberSubmit">
+                            Thêm vào sự kiện
+                        </button>
+                        <button type="button" class="cancel-btn" id="eventMemberCancelEdit" hidden>
+                            Hủy sửa
+                        </button>
+                    </div>
+
+                </form>
+
+                <div class="event-import-box" id="eventImportBox">
+
+                    <div class="event-import-text">
+                        <strong>Import từ Excel</strong>
+                        <p>
+                            Cột: Email | Tên | Nhóm chức năng | Vai trò. Email đã có
+                            tài khoản trong workspace sẽ được dùng lại; email mới
+                            được tạo tài khoản mật khẩu 123456. Dòng lỗi bị bỏ qua
+                            và báo rõ từng dòng.
+                        </p>
+                    </div>
+
+                    <div class="event-import-actions">
+                        <button type="button" class="cancel-btn" id="eventImportTemplate">
+                            Tải file mẫu
+                        </button>
+                        <label class="save-btn event-import-label" for="eventMemberImportFile">
+                            Chọn file Excel
+                        </label>
+                        <input
+                            type="file"
+                            id="eventMemberImportFile"
+                            accept=".xlsx,.xls,.csv"
+                            hidden
+                        >
+                    </div>
+
+                    <div class="event-import-result" id="eventImportResult" hidden></div>
+
+                </div>
+
+                <p
+                    class="workspace-invitation-feedback"
+                    id="eventMemberFeedback"
+                    role="status"
+                    aria-live="polite"
+                ></p>
+
+            </section>
+
         </section>
 
 
@@ -602,6 +767,8 @@
 
     <!-- Supabase Connection -->
     <script src="../js/supabase.js"></script>
+
+    <script src="../js/event-import-utils.js"></script>
 
     <script src="../js/members.js"></script>
 

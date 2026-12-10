@@ -1,0 +1,362 @@
+-- Imported into this repo on 2026-12-11 from the task_tracker merge
+-- build (ngha192f/task_tracker) to close repo/live-DB divergence:
+-- aecpt_create_task / aecpt_update_task / aecpt_delete_task and
+-- their helpers already exist on the live database (verified
+-- 2026-12-11: all five function bodies match live definitions).
+-- The app does not call these RPCs yet; switching task writes to
+-- them is a separate, approval-gated change.
+-- =========================================================================
+-- BỔ SUNG PHẦN DATABASE CÒN THIẾU CHO FRONTEND (xem docs/DB_CONTRACT_MISSING.md)
+--   1. Cột còn thiếu trên các bảng nền (add column if not exists -> chạy lại an toàn)
+--   2. Bảng help_categories / help_articles (nút "Hướng dẫn" ở sidebar)
+--   3. RPC aecpt_create_task / aecpt_update_task / aecpt_delete_task (trang Danh sách công việc)
+-- Idempotent: chạy nhiều lần không lỗi; cột đã có trên live thì giữ nguyên kiểu cũ.
+-- =========================================================================
+
+-- -------------------------------------------------------------------------
+-- 1. CỘT CÒN THIẾU
+-- -------------------------------------------------------------------------
+
+-- tasks
+alter table public.tasks
+  add column if not exists workspace_id            text references public.workspaces(workspace_id) on delete cascade,
+  add column if not exists task_type               text,
+  add column if not exists submission_label        text,
+  add column if not exists description             text,
+  add column if not exists status                  text    default 'not_started',
+  add column if not exists progress                integer default 0,
+  add column if not exists is_cancelled            boolean default false,
+  add column if not exists post_done               boolean default false,
+  add column if not exists posted_on_main_page     boolean default false,
+  add column if not exists post_method             text,
+  add column if not exists start_date              date,
+  add column if not exists data_quality_flag       text,
+  add column if not exists on_air_date             date,
+  add column if not exists on_air_time             time,
+  add column if not exists on_air_at               timestamptz,
+  add column if not exists package_deadline_date   date,
+  add column if not exists package_deadline_time   time,
+  add column if not exists package_deadline_at     timestamptz;
+
+-- events
+alter table public.events
+  add column if not exists workspace_id        text references public.workspaces(workspace_id) on delete cascade,
+  add column if not exists event_category      text,
+  add column if not exists category_note       text,
+  add column if not exists n_tasks             integer default 0,
+  add column if not exists first_on_air_date   date,
+  add column if not exists last_on_air_date    date,
+  add column if not exists on_air_date         date,
+  add column if not exists is_completed        boolean default false,
+  add column if not exists status              text default 'draft';
+
+-- task_assignments
+alter table public.task_assignments
+  add column if not exists assignment_state  text    default 'assigned',
+  add column if not exists is_done           boolean default false,
+  add column if not exists backup_member_id  text references public.members(member_id) on delete set null;
+
+-- members
+alter table public.members
+  add column if not exists workspace_id        text references public.workspaces(workspace_id) on delete cascade,
+  add column if not exists email               text,
+  add column if not exists is_active           boolean default true,
+  add column if not exists n_tasks_assigned    integer default 0,
+  add column if not exists n_roles_in_roster   integer default 0;
+
+-- member_roles
+alter table public.member_roles
+  add column if not exists in_roster boolean default true;
+
+-- task_attachments
+alter table public.task_attachments
+  add column if not exists file_name   text,
+  add column if not exists file_url    text,
+  add column if not exists file_type   text,
+  add column if not exists file_size   bigint,
+  add column if not exists uploaded_by text,
+  add column if not exists created_at  timestamptz not null default now();
+
+create index if not exists idx_tasks_workspace_id on public.tasks (workspace_id);
+create index if not exists idx_tasks_event_id on public.tasks (event_id);
+
+-- Gán workspace cho task cũ chưa có workspace_id (theo sự kiện của task)
+update public.tasks t
+   set workspace_id = e.workspace_id
+  from public.events e
+ where t.workspace_id is null
+   and e.event_id = t.event_id
+   and e.workspace_id is not null;
+
+-- -------------------------------------------------------------------------
+-- 2. BẢNG HƯỚNG DẪN TRONG SIDEBAR
+-- -------------------------------------------------------------------------
+create table if not exists public.help_categories (
+  id            bigint generated by default as identity primary key,
+  name          text    not null,
+  sort_order    integer not null default 0,
+  audience_role text    not null default 'member' check (audience_role in ('leader', 'member')),
+  created_at    timestamptz not null default now()
+);
+
+create table if not exists public.help_articles (
+  id            bigint generated by default as identity primary key,
+  category_id   bigint  not null references public.help_categories(id) on delete cascade,
+  title         text    not null,
+  drive_url     text,
+  sort_order    integer not null default 0,
+  audience_role text    not null default 'member' check (audience_role in ('leader', 'member')),
+  created_at    timestamptz not null default now()
+);
+
+create index if not exists idx_help_categories_audience on public.help_categories (audience_role, sort_order);
+create index if not exists idx_help_articles_category   on public.help_articles (category_id, sort_order);
+
+alter table public.help_categories enable row level security;
+alter table public.help_articles   enable row level security;
+
+grant select on public.help_categories, public.help_articles to authenticated;
+
+drop policy if exists help_categories_read on public.help_categories;
+create policy help_categories_read on public.help_categories
+  for select to authenticated using (true);
+
+drop policy if exists help_articles_read on public.help_articles;
+create policy help_articles_read on public.help_articles
+  for select to authenticated using (true);
+
+-- -------------------------------------------------------------------------
+-- 3. RPC CRUD CÔNG VIỆC (security definer, chỉ Trưởng nhóm, kiểm tra workspace)
+-- -------------------------------------------------------------------------
+
+-- Xóa bản cũ (nếu có) để tạo lại với kiểu trả về thống nhất
+drop function if exists public.aecpt_create_task(jsonb);
+drop function if exists public.aecpt_update_task(text, jsonb);
+drop function if exists public.aecpt_delete_task(text);
+
+-- Các khóa p_payload được phép ghi thẳng vào bảng tasks
+-- (giá trị được ép kiểu theo cột thật bằng jsonb_populate_record)
+create or replace function public._aecpt_task_payload_keys()
+returns text[]
+language sql immutable
+as $$
+  select array[
+    'task_title', 'submission_label', 'task_type', 'description', 'post_method',
+    'package_deadline_at', 'package_deadline_date', 'package_deadline_time',
+    'on_air_at', 'on_air_date', 'on_air_time',
+    'posted_on_main_page', 'post_done'
+  ];
+$$;
+
+-- Đồng bộ danh sách phân công của một task theo mảng {member_id, role, backup_member_id}
+create or replace function public._aecpt_sync_assignments(p_task_id text, p_assignments jsonb)
+returns void
+language plpgsql security definer set search_path to 'public'
+as $fn$
+declare
+  v_item   jsonb;
+  v_member text;
+  v_backup text;
+  v_role   text;
+  v_keep   text[] := '{}';
+  v_roles  text[] := '{}';
+  v_ws     text := public.my_workspace_id();
+begin
+  if jsonb_typeof(p_assignments) is distinct from 'array' then
+    raise exception 'assignments phải là mảng' using errcode = '22023';
+  end if;
+
+  for v_item in select * from jsonb_array_elements(p_assignments) loop
+    v_member := nullif(btrim(v_item ->> 'member_id'), '');
+    v_backup := nullif(btrim(v_item ->> 'backup_member_id'), '');
+    v_role   := coalesce(nullif(btrim(v_item ->> 'role'), ''), 'general');
+
+    if v_member is null then
+      continue;
+    end if;
+    if lower(v_role) = any (v_roles) then
+      raise exception 'Mỗi vai trò chỉ được phân công cho một người (trùng: %)', v_role
+        using errcode = '23505';
+    end if;
+    v_roles := v_roles || lower(v_role);
+
+    if public.member_workspace(v_member) is distinct from v_ws then
+      raise exception 'Thành viên % không thuộc workspace hiện tại', v_member using errcode = '42501';
+    end if;
+    if v_backup is not null and public.member_workspace(v_backup) is distinct from v_ws then
+      raise exception 'Người dự phòng % không thuộc workspace hiện tại', v_backup using errcode = '42501';
+    end if;
+
+    v_keep := v_keep || v_member;
+
+    update public.task_assignments
+       set role = v_role, backup_member_id = v_backup
+     where task_id = p_task_id and member_id = v_member;
+
+    if not found then
+      insert into public.task_assignments
+        (task_id, role, member_id, backup_member_id, assignment_state, is_done)
+      values
+        (p_task_id, v_role, v_member, v_backup, 'assigned', false);
+    end if;
+  end loop;
+
+  -- Gỡ những người không còn nằm trong danh sách
+  delete from public.task_assignments
+   where task_id = p_task_id
+     and member_id is not null
+     and member_id <> all (v_keep);
+end;
+$fn$;
+revoke all on function public._aecpt_sync_assignments(text, jsonb) from public;
+
+-- Tạo công việc
+create or replace function public.aecpt_create_task(p_payload jsonb)
+returns jsonb
+language plpgsql security definer set search_path to 'public'
+as $fn$
+declare
+  v_ws       text := public.my_workspace_id();
+  v_event_id text := nullif(btrim(p_payload ->> 'event_id'), '');
+  v_no       integer;
+  v_id       text;
+  v_row      jsonb := '{}'::jsonb;
+  v_key      text;
+begin
+  if auth.uid() is null or not public.is_leader() then
+    raise exception 'Chỉ trưởng nhóm mới có quyền tạo công việc' using errcode = '42501';
+  end if;
+  if v_event_id is null then
+    raise exception 'Thiếu event_id' using errcode = '22023';
+  end if;
+  if nullif(btrim(p_payload ->> 'task_title'), '') is null then
+    raise exception 'Thiếu tên công việc' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.events e where e.event_id = v_event_id and e.workspace_id = v_ws) then
+    raise exception 'Sự kiện không thuộc workspace hiện tại' using errcode = '42501';
+  end if;
+
+  -- tránh trùng task_no khi nhiều người tạo cùng lúc
+  perform pg_advisory_xact_lock(hashtext('aecpt_create_task'));
+  select coalesce(max(task_no), 0) + 1 into v_no from public.tasks;
+  v_id := 'T' || lpad(v_no::text, 3, '0');
+
+  for v_key in select unnest(public._aecpt_task_payload_keys()) loop
+    if p_payload ? v_key then
+      v_row := v_row || jsonb_build_object(v_key, p_payload -> v_key);
+    end if;
+  end loop;
+
+  v_row := v_row || jsonb_build_object(
+    'task_id', v_id,
+    'task_no', v_no,
+    'event_id', v_event_id,
+    'workspace_id', v_ws,
+    'status', 'not_started',
+    'progress', 0,
+    'is_cancelled', false
+  );
+  if not (v_row ? 'submission_label') then
+    v_row := v_row || jsonb_build_object('submission_label', p_payload ->> 'task_title');
+  end if;
+  if not (v_row ? 'post_done') then
+    v_row := v_row || jsonb_build_object('post_done', false);
+  end if;
+
+  insert into public.tasks
+  select * from jsonb_populate_record(null::public.tasks, v_row);
+
+  if p_payload ? 'assignments' then
+    perform public._aecpt_sync_assignments(v_id, p_payload -> 'assignments');
+  end if;
+
+  update public.events
+     set n_tasks = (select count(*) from public.tasks t
+                     where t.event_id = v_event_id and coalesce(t.is_cancelled, false) = false)
+   where event_id = v_event_id;
+
+  return jsonb_build_object('task_id', v_id, 'task_no', v_no);
+end;
+$fn$;
+
+-- Cập nhật công việc (chỉ các trường có trong payload)
+create or replace function public.aecpt_update_task(p_task_id text, p_payload jsonb)
+returns void
+language plpgsql security definer set search_path to 'public'
+as $fn$
+declare
+  v_ws  text := public.my_workspace_id();
+  v_key text;
+begin
+  if auth.uid() is null or not public.is_leader() then
+    raise exception 'Chỉ trưởng nhóm mới có quyền sửa công việc' using errcode = '42501';
+  end if;
+  if not exists (
+    select 1 from public.tasks t
+    join public.events e on e.event_id = t.event_id
+    where t.task_id = p_task_id and e.workspace_id = v_ws
+  ) then
+    raise exception 'Không tìm thấy công việc trong workspace hiện tại' using errcode = '42501';
+  end if;
+
+  if p_payload ? 'task_title' and nullif(btrim(p_payload ->> 'task_title'), '') is null then
+    raise exception 'Tên công việc không được để trống' using errcode = '22023';
+  end if;
+
+  for v_key in select unnest(public._aecpt_task_payload_keys()) loop
+    if p_payload ? v_key then
+      execute format(
+        'update public.tasks set %1$I = (jsonb_populate_record(null::public.tasks, $1)).%1$I where task_id = $2',
+        v_key
+      ) using jsonb_build_object(v_key, p_payload -> v_key), p_task_id;
+    end if;
+  end loop;
+
+  if p_payload ? 'assignments' then
+    perform public._aecpt_sync_assignments(p_task_id, p_payload -> 'assignments');
+  end if;
+end;
+$fn$;
+
+-- Xóa công việc
+create or replace function public.aecpt_delete_task(p_task_id text)
+returns void
+language plpgsql security definer set search_path to 'public'
+as $fn$
+declare
+  v_ws       text := public.my_workspace_id();
+  v_event_id text;
+begin
+  if auth.uid() is null or not public.is_leader() then
+    raise exception 'Chỉ trưởng nhóm mới có quyền xóa công việc' using errcode = '42501';
+  end if;
+
+  select t.event_id into v_event_id
+    from public.tasks t
+    join public.events e on e.event_id = t.event_id
+   where t.task_id = p_task_id and e.workspace_id = v_ws;
+  if not found then
+    raise exception 'Không tìm thấy công việc trong workspace hiện tại' using errcode = '42501';
+  end if;
+
+  delete from public.task_comments    where task_id = p_task_id;
+  delete from public.task_attachments where task_id = p_task_id;
+  delete from public.task_assignments where task_id = p_task_id;
+  delete from public.tasks            where task_id = p_task_id;
+
+  update public.events
+     set n_tasks = (select count(*) from public.tasks t
+                     where t.event_id = v_event_id and coalesce(t.is_cancelled, false) = false)
+   where event_id = v_event_id;
+end;
+$fn$;
+
+revoke all on function public.aecpt_create_task(jsonb)       from public;
+revoke all on function public.aecpt_update_task(text, jsonb) from public;
+revoke all on function public.aecpt_delete_task(text)        from public;
+grant execute on function public.aecpt_create_task(jsonb)       to authenticated;
+grant execute on function public.aecpt_update_task(text, jsonb) to authenticated;
+grant execute on function public.aecpt_delete_task(text)        to authenticated;
+
+-- Báo PostgREST nạp lại schema để RPC/cột mới dùng được ngay
+notify pgrst, 'reload schema';

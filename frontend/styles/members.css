@@ -1810,3 +1810,116 @@ button {
         overflow-wrap: anywhere;
     }
 }
+
+/* =====================================================
+   EVENT MEMBERS (multi-event step 3)
+===================================================== */
+
+.event-members-section {
+    margin-top: var(--space-6, 24px);
+}
+
+.event-member-select {
+    max-width: 320px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface, #fff);
+    color: inherit;
+    font: inherit;
+}
+
+.event-members-hint {
+    margin: 8px 0 16px;
+    font-size: 0.9rem;
+    opacity: 0.85;
+}
+
+.event-member-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+    align-items: end;
+    margin-top: 16px;
+}
+
+.event-member-form .form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.event-member-form input,
+.event-member-form select {
+    padding: 9px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface, #fff);
+    color: inherit;
+    font: inherit;
+}
+
+.event-member-form-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.event-import-box {
+    margin-top: 20px;
+    padding: 16px;
+    border: 1px dashed var(--border);
+    border-radius: 14px;
+}
+
+.event-import-text p {
+    margin: 6px 0 0;
+    font-size: 0.9rem;
+    opacity: 0.85;
+}
+
+.event-import-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 12px;
+    flex-wrap: wrap;
+}
+
+.event-import-label {
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+}
+
+.event-import-result {
+    margin-top: 12px;
+    font-size: 0.92rem;
+}
+
+.event-import-result ul {
+    margin: 8px 0 0;
+    padding-left: 20px;
+}
+
+.event-member-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.event-member-actions button {
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+@media (max-width: 640px) {
+    .event-member-select {
+        max-width: 100%;
+        width: 100%;
+    }
+}

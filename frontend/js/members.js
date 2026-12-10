@@ -250,6 +250,7 @@ async function loadMembers() {
         members = workspaceMembers;
         renderMembers();
         updateMemberCounts();
+        refreshEventMembersPanel();
     } catch (error) {
         console.error("Không thể tải danh sách thành viên:", error);
         showError("Không thể tải danh sách thành viên.");
@@ -2047,7 +2048,429 @@ function refreshIcons() {
 
 
 /* =====================================================
-   19. INITIALIZE
+   19. EVENT MEMBERS (multi-event step 3)
+   Thành viên theo sự kiện: thêm thủ công + import Excel.
+   Email đã có trong workspace được reuse (không tạo account
+   mới); email mới tạo account mật khẩu 123456 rồi thêm.
+===================================================== */
+
+const EVENT_FUNCTION_LABELS = {
+    content: "Content",
+    design: "Design",
+    photo: "Photo",
+    edit: "Edit"
+};
+
+const EVENT_ROLE_LABELS = {
+    leader: "Trưởng nhóm",
+    member: "Thành viên"
+};
+
+const EVENT_STATUS_LABELS = {
+    draft: "Nháp",
+    active: "Đang chạy",
+    finished: "Đã xong"
+};
+
+const eventMembersState = {
+    events: [],
+    selectedEventId: null,
+    rows: [],
+    canManage: false,
+    editingMemberId: null,
+    busy: false
+};
+
+const EMDOM = {
+    section: document.getElementById("eventMembersSection"),
+    eventSelect: document.getElementById("eventMemberEventSelect"),
+    count: document.getElementById("eventMemberCount"),
+    hint: document.getElementById("eventMembersHint"),
+    tableBody: document.getElementById("eventMemberTableBody"),
+    emptyState: document.getElementById("eventMemberEmptyState"),
+    addForm: document.getElementById("eventMemberAddForm"),
+    emailInput: document.getElementById("eventMemberEmail"),
+    nameInput: document.getElementById("eventMemberName"),
+    functionSelect: document.getElementById("eventMemberFunction"),
+    roleSelect: document.getElementById("eventMemberRole"),
+    submitButton: document.getElementById("eventMemberSubmit"),
+    cancelEditButton: document.getElementById("eventMemberCancelEdit"),
+    feedback: document.getElementById("eventMemberFeedback"),
+    importBox: document.getElementById("eventImportBox"),
+    importFile: document.getElementById("eventMemberImportFile"),
+    importResult: document.getElementById("eventImportResult"),
+    templateButton: document.getElementById("eventImportTemplate")
+};
+
+function setEventMemberFeedback(message, type = "info") {
+    if (!EMDOM.feedback) return;
+    EMDOM.feedback.textContent = message || "";
+    EMDOM.feedback.dataset.type = type;
+}
+
+function eventMemberRpcErrorMessage(error) {
+    const text = String(error?.message || error || "");
+    if (text.includes("not_event_leader")) {
+        return "Bạn không phải trưởng nhóm của sự kiện này.";
+    }
+    if (text.includes("event_not_found")) {
+        return "Không tìm thấy sự kiện trong workspace của bạn.";
+    }
+    if (text.includes("invalid_email")) return "Email không hợp lệ.";
+    if (text.includes("invalid_function")) {
+        return "Nhóm chức năng không hợp lệ. Chỉ nhận Content, Design, Photo, Edit.";
+    }
+    if (text.includes("invalid_role")) {
+        return "Vai trò không hợp lệ. Chỉ nhận Trưởng nhóm hoặc Thành viên.";
+    }
+    return text || "Không thực hiện được thao tác.";
+}
+
+async function refreshEventMembersPanel() {
+    if (!EMDOM.section || !window.supabaseClient) return;
+    try {
+        const { data: events, error } = await window.supabaseClient
+            .from("events")
+            .select("event_id, event_label, status, first_on_air_date")
+            .order("first_on_air_date", { ascending: false, nullsFirst: false });
+        if (error) throw error;
+
+        eventMembersState.events = events || [];
+        if (!eventMembersState.events.some(e => e.event_id === eventMembersState.selectedEventId)) {
+            eventMembersState.selectedEventId = eventMembersState.events[0]?.event_id || null;
+        }
+
+        if (EMDOM.eventSelect) {
+            EMDOM.eventSelect.innerHTML = eventMembersState.events.map(e => {
+                const status = EVENT_STATUS_LABELS[e.status] || e.status || "";
+                const selected = e.event_id === eventMembersState.selectedEventId ? " selected" : "";
+                return `<option value="${escapeHTML(e.event_id)}"${selected}>${escapeHTML(e.event_label || e.event_id)}${status ? ` (${escapeHTML(status)})` : ""}</option>`;
+            }).join("");
+        }
+
+        await loadEventMemberRows();
+    } catch (error) {
+        console.error("Không thể tải thành viên theo sự kiện:", error);
+        setEventMemberFeedback("Không thể tải danh sách thành viên theo sự kiện.", "error");
+    }
+}
+
+async function loadEventMemberRows() {
+    const eventId = eventMembersState.selectedEventId;
+    if (!eventId) {
+        eventMembersState.rows = [];
+        eventMembersState.canManage = false;
+        renderEventMembers();
+        return;
+    }
+    const { data, error } = await window.supabaseClient
+        .from("event_members")
+        .select("event_member_id, event_id, member_id, function_group, event_role, created_at, members(member_label, email)")
+        .eq("event_id", eventId)
+        .order("created_at", { ascending: true });
+    if (error) throw error;
+
+    eventMembersState.rows = data || [];
+    eventMembersState.canManage = Boolean(currentAccountIsTeamLeader) ||
+        eventMembersState.rows.some(row =>
+            String(row.member_id) === String(currentAccountMemberId) &&
+            row.event_role === "leader"
+        );
+    renderEventMembers();
+}
+
+function renderEventMembers() {
+    if (!EMDOM.tableBody) return;
+    const rows = eventMembersState.rows;
+    const canManage = eventMembersState.canManage;
+
+    if (EMDOM.count) {
+        EMDOM.count.textContent = rows.length
+            ? `${rows.length} thành viên trong sự kiện`
+            : "Chưa có thành viên theo sự kiện";
+    }
+    if (EMDOM.hint) {
+        EMDOM.hint.textContent = rows.length
+            ? "Luật mới đang áp dụng cho sự kiện này: chỉ thành viên trong danh sách mới thấy sự kiện, lịch và việc của nó."
+            : "Sự kiện chưa có danh sách thành viên theo sự kiện nên vẫn dùng cầu nối cũ: mọi thành viên workspace đều thấy được.";
+    }
+    if (EMDOM.emptyState) EMDOM.emptyState.hidden = rows.length > 0;
+    if (EMDOM.addForm) EMDOM.addForm.hidden = !canManage;
+    if (EMDOM.importBox) EMDOM.importBox.hidden = !canManage;
+
+    EMDOM.tableBody.innerHTML = rows.map(row => {
+        const name = row.members?.member_label || row.member_id;
+        const email = row.members?.email || "";
+        const actions = canManage
+            ? `<div class="event-member-actions">
+                   <button type="button" data-event-member-action="edit" data-member-id="${escapeHTML(row.member_id)}">Sửa</button>
+                   <button type="button" data-event-member-action="remove" data-member-id="${escapeHTML(row.member_id)}">Xóa</button>
+               </div>`
+            : "";
+        return `<tr>
+            <td>${escapeHTML(name)}</td>
+            <td>${escapeHTML(email)}</td>
+            <td>${escapeHTML(EVENT_FUNCTION_LABELS[row.function_group] || row.function_group)}</td>
+            <td>${escapeHTML(EVENT_ROLE_LABELS[row.event_role] || row.event_role)}</td>
+            <td>${actions}</td>
+        </tr>`;
+    }).join("");
+    refreshIcons();
+}
+
+// One add path shared by the manual form and Excel import.
+// Resolves { outcome: "created" | "reused" | "updated" }.
+async function addOneEventMember({ email, name, functionGroup, eventRole }) {
+    const client = window.supabaseClient;
+    const eventId = eventMembersState.selectedEventId;
+    if (!eventId) throw new Error("Chưa chọn sự kiện.");
+
+    const callRpc = () => client.rpc("aecpt_add_event_member", {
+        p_event_id: eventId,
+        p_email: email,
+        p_function_group: functionGroup,
+        p_event_role: eventRole
+    });
+
+    let { data, error } = await callRpc();
+    if (error) throw new Error(eventMemberRpcErrorMessage(error));
+
+    if (data?.status === "needs_account") {
+        if (!name) {
+            throw new Error("Email chưa có tài khoản và dòng này thiếu họ tên để tạo tài khoản mới.");
+        }
+        await createWorkspaceMemberAccount({
+            memberName: name,
+            email,
+            initialPassword: "123456",
+            accountRole: "member"
+        });
+        ({ data, error } = await callRpc());
+        if (error) throw new Error(eventMemberRpcErrorMessage(error));
+        if (data?.status === "reused") return { outcome: "created" };
+    }
+
+    if (data?.status === "reused") return { outcome: "reused" };
+    if (data?.status === "updated") return { outcome: "updated" };
+    if (data?.status === "removed_member") {
+        throw new Error("Email thuộc thành viên đã rời workspace. Hãy khôi phục thành viên trước khi thêm vào sự kiện.");
+    }
+    if (data?.status === "blocked_last_leader") {
+        throw new Error("Không thể hạ vai trò trưởng nhóm duy nhất của sự kiện. Hãy thêm một trưởng nhóm khác trước.");
+    }
+    throw new Error("Máy chủ trả về trạng thái không rõ: " + (data?.status || "rỗng"));
+}
+
+function resetEventMemberForm() {
+    eventMembersState.editingMemberId = null;
+    if (EMDOM.addForm) EMDOM.addForm.reset();
+    if (EMDOM.emailInput) EMDOM.emailInput.readOnly = false;
+    if (EMDOM.submitButton) EMDOM.submitButton.textContent = "Thêm vào sự kiện";
+    if (EMDOM.cancelEditButton) EMDOM.cancelEditButton.hidden = true;
+}
+
+async function handleEventMemberSubmit(event) {
+    event.preventDefault();
+    if (eventMembersState.busy) return;
+    const email = String(EMDOM.emailInput?.value || "").trim().toLowerCase();
+    const name = String(EMDOM.nameInput?.value || "").trim();
+    const functionGroup = EMDOM.functionSelect?.value || "";
+    const eventRole = EMDOM.roleSelect?.value || "member";
+    if (!window.EventImportUtils?.isValidEmail(email)) {
+        setEventMemberFeedback("Vui lòng nhập email hợp lệ.", "error");
+        return;
+    }
+
+    eventMembersState.busy = true;
+    if (EMDOM.submitButton) EMDOM.submitButton.disabled = true;
+    setEventMemberFeedback("");
+    try {
+        const { outcome } = await addOneEventMember({ email, name, functionGroup, eventRole });
+        const messages = {
+            created: `Đã tạo tài khoản (mật khẩu 123456) và thêm ${email} vào sự kiện.`,
+            reused: `Đã thêm ${email} vào sự kiện bằng tài khoản sẵn có.`,
+            updated: `Đã cập nhật chức năng/vai trò của ${email} trong sự kiện.`
+        };
+        setEventMemberFeedback(messages[outcome] || "Đã thêm thành viên vào sự kiện.", "success");
+        resetEventMemberForm();
+        await loadEventMemberRows();
+        if (outcome === "created") await loadMembers();
+    } catch (error) {
+        console.error("Không thể thêm thành viên vào sự kiện:", error);
+        setEventMemberFeedback(error.message || "Không thêm được thành viên.", "error");
+    } finally {
+        eventMembersState.busy = false;
+        if (EMDOM.submitButton) EMDOM.submitButton.disabled = false;
+    }
+}
+
+async function handleEventMemberAction(event) {
+    const button = event.target.closest("[data-event-member-action]");
+    if (!button || eventMembersState.busy) return;
+    const memberId = button.dataset.memberId;
+    const row = eventMembersState.rows.find(r => String(r.member_id) === String(memberId));
+    if (!row) return;
+
+    if (button.dataset.eventMemberAction === "edit") {
+        eventMembersState.editingMemberId = memberId;
+        if (EMDOM.emailInput) {
+            EMDOM.emailInput.value = row.members?.email || "";
+            EMDOM.emailInput.readOnly = true;
+        }
+        if (EMDOM.nameInput) EMDOM.nameInput.value = row.members?.member_label || "";
+        if (EMDOM.functionSelect) EMDOM.functionSelect.value = row.function_group;
+        if (EMDOM.roleSelect) EMDOM.roleSelect.value = row.event_role;
+        if (EMDOM.submitButton) EMDOM.submitButton.textContent = "Lưu thay đổi";
+        if (EMDOM.cancelEditButton) EMDOM.cancelEditButton.hidden = false;
+        EMDOM.addForm?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+    }
+
+    if (button.dataset.eventMemberAction === "remove") {
+        const name = row.members?.member_label || memberId;
+        const eventLabel = eventMembersState.events
+            .find(e => e.event_id === eventMembersState.selectedEventId)?.event_label || "";
+        if (!window.confirm(`Xóa ${name} khỏi sự kiện "${eventLabel}"? Tài khoản và lịch sử công việc vẫn được giữ lại.`)) {
+            return;
+        }
+        eventMembersState.busy = true;
+        try {
+            const { data, error } = await window.supabaseClient.rpc("aecpt_remove_event_member", {
+                p_event_id: eventMembersState.selectedEventId,
+                p_member_id: memberId
+            });
+            if (error) throw new Error(eventMemberRpcErrorMessage(error));
+            if (data?.status === "removed") {
+                setEventMemberFeedback(`Đã xóa ${name} khỏi sự kiện.`, "success");
+                if (String(eventMembersState.editingMemberId) === String(memberId)) {
+                    resetEventMemberForm();
+                }
+                await loadEventMemberRows();
+            } else if (data?.status === "blocked_last_leader") {
+                setEventMemberFeedback("Không thể xóa trưởng nhóm duy nhất của sự kiện. Hãy thêm một trưởng nhóm khác trước.", "error");
+            } else if (data?.status === "blocked_open_tasks") {
+                setEventMemberFeedback(
+                    `Chưa xóa được: thành viên còn ${data.open_tasks || 0} việc chưa xong và ${data.backup_tasks || 0} việc dự phòng trong sự kiện. Hãy chuyển việc cho người khác trước.`,
+                    "error"
+                );
+            } else {
+                setEventMemberFeedback("Thành viên không còn trong danh sách sự kiện.", "error");
+                await loadEventMemberRows();
+            }
+        } catch (error) {
+            console.error("Không thể xóa thành viên khỏi sự kiện:", error);
+            setEventMemberFeedback(error.message || "Không xóa được thành viên.", "error");
+        } finally {
+            eventMembersState.busy = false;
+        }
+    }
+}
+
+let sheetJsPromise = null;
+function loadSheetJs() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    if (!sheetJsPromise) {
+        sheetJsPromise = new Promise((resolve, reject) => {
+            const script = document.createElement("script");
+            script.src = "../vendor/xlsx.full.min.js";
+            script.onload = () => resolve(window.XLSX);
+            script.onerror = () => reject(new Error("Không tải được thư viện đọc Excel."));
+            document.head.appendChild(script);
+        });
+    }
+    return sheetJsPromise;
+}
+
+async function parseImportFile(file) {
+    const XLSX = await loadSheetJs();
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: "array" });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    return XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+}
+
+function renderImportResult(summary, validationErrors) {
+    if (!EMDOM.importResult) return;
+    const allErrors = [...(validationErrors || []), ...(summary?.errors || [])]
+        .sort((a, b) => a.rowNumber - b.rowNumber);
+    const errorItems = allErrors
+        .map(e => `<li>Dòng ${e.rowNumber}: ${escapeHTML(e.reason)}</li>`)
+        .join("");
+    EMDOM.importResult.innerHTML = `
+        <p><strong>Kết quả import:</strong>
+        tạo mới ${summary?.created || 0} ·
+        dùng lại tài khoản ${summary?.reused || 0} ·
+        cập nhật ${summary?.updated || 0} ·
+        lỗi ${allErrors.length}</p>
+        ${errorItems ? `<ul>${errorItems}</ul>` : "<p>Không có dòng lỗi.</p>"}
+    `;
+    EMDOM.importResult.hidden = false;
+}
+
+async function handleEventImportFile(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || eventMembersState.busy) return;
+    if (!eventMembersState.selectedEventId) {
+        setEventMemberFeedback("Chưa chọn sự kiện để import.", "error");
+        return;
+    }
+
+    eventMembersState.busy = true;
+    setEventMemberFeedback(`Đang import ${file.name}...`);
+    if (EMDOM.importResult) EMDOM.importResult.hidden = true;
+    try {
+        const rawRows = await parseImportFile(file);
+        const { rows, errors } = window.EventImportUtils.validateImportRows(rawRows);
+        const summary = await window.EventImportUtils.processImportRows(rows, addOneEventMember);
+        renderImportResult(summary, errors);
+        setEventMemberFeedback("Import xong. Xem kết quả từng dòng bên dưới.", "success");
+        await loadEventMemberRows();
+        if (summary.created > 0) await loadMembers();
+    } catch (error) {
+        console.error("Không thể import thành viên:", error);
+        setEventMemberFeedback(error.message || "Không đọc được file import.", "error");
+    } finally {
+        eventMembersState.busy = false;
+    }
+}
+
+function downloadImportTemplate() {
+    const csv = "﻿Email,Tên,Nhóm chức năng,Vai trò\n" +
+        "ten.thanhvien@example.com,Nguyễn Văn A,Content,Thành viên\n";
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "mau-import-thanh-vien-su-kien.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+}
+
+function initEventMembersPanel() {
+    if (!EMDOM.section) return;
+    EMDOM.eventSelect?.addEventListener("change", async () => {
+        eventMembersState.selectedEventId = EMDOM.eventSelect.value || null;
+        resetEventMemberForm();
+        setEventMemberFeedback("");
+        if (EMDOM.importResult) EMDOM.importResult.hidden = true;
+        try {
+            await loadEventMemberRows();
+        } catch (error) {
+            console.error("Không thể tải thành viên sự kiện:", error);
+            setEventMemberFeedback("Không thể tải danh sách thành viên của sự kiện.", "error");
+        }
+    });
+    EMDOM.addForm?.addEventListener("submit", handleEventMemberSubmit);
+    EMDOM.cancelEditButton?.addEventListener("click", resetEventMemberForm);
+    EMDOM.tableBody?.addEventListener("click", handleEventMemberAction);
+    EMDOM.importFile?.addEventListener("change", handleEventImportFile);
+    EMDOM.templateButton?.addEventListener("click", downloadImportTemplate);
+}
+
+
+/* =====================================================
+   20. INITIALIZE
 ===================================================== */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -2067,6 +2490,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Chọn và áp dụng bộ lọc mặc định ngay khi mở trang.
     setMemberFilter("all");
+
+    // Panel thành viên theo sự kiện (đa sự kiện bước 3)
+    initEventMembersPanel();
 
     // Tải dữ liệu thành viên từ API
     loadMembers();
