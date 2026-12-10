@@ -28,6 +28,8 @@
     remindSelectedTeamTasks: $("#remindSelectedTeamTasks"),
     teamDeadlineFeedback: $("#teamDeadlineFeedback"),
     resultInfo: $("#taskResultInfo"), tbody: $("#taskTableBody"),
+    detailEventBar: $("#taskDetailEventBar"), detailBackBtn: $("#taskDetailBackBtn"),
+    detailEventLabel: $("#taskDetailEventLabel"),
     tableInfo: $("#taskTableInfo"), previous: $("#previousPage"),
     next: $("#nextPage"), pageLabel: $("#currentPageLabel"),
     pageNote: $(".page-note"),
@@ -40,6 +42,7 @@
 
   const state = {
     db: null, memberId: null, tasks: [], filtered: [], memberNames: new Map(), memberEmails: new Map(),
+    events: [], eventsById: new Map(), detailEventId: null,
     group: "", status: "all", overdueOnly: false, isTeamLeader: false,
     currentUser: null, currentUserId: null, membershipWorkspaceId: null,
     accountRole: "",
@@ -139,6 +142,28 @@
 
   function memberLabel(id) {
     return state.memberNames.get(String(id)) || id || "Chưa phân công";
+  }
+
+  // --- Đa sự kiện (bước 4): màu + cửa sổ gần hạn 7 ngày ---
+  function eventOf(task) {
+    return state.eventsById.get(String(task.event_id)) || null;
+  }
+
+  function eventLabelOf(task) {
+    const event = eventOf(task);
+    return event?.event_label || task.event_id || "Chưa gắn sự kiện";
+  }
+
+  function eventColorOf(task) {
+    return window.EventColors
+      ? window.EventColors.colorFor(eventOf(task) || task.event_id)
+      : "#3b82f6";
+  }
+
+  // Gần hạn: chưa xong, quá hạn hoặc đến hạn trong 7 ngày tới (kể cả hôm nay).
+  function isNearTerm(task) {
+    if (task.is_cancelled === true || taskStatus(task) === "completed") return false;
+    return overdueDays(task) > 0 || daysUntilDeadline(task, new Date(), 7) !== null;
   }
 
   // --- Sửa trực tiếp trên bảng (bấm đúp vào ô) ---
@@ -469,7 +494,7 @@
       `),
       state.db.from("task_assignments").select("task_id, role, assignment_state, member_id, backup_member_id, is_done"),
       state.db.from("members").select("member_id, member_label, email, member_roles(role)"),
-      state.db.from("events").select("event_id, is_completed, workspace_id"),
+      state.db.from("events").select("event_id, event_label, status, is_completed, workspace_id, color, first_on_air_date"),
       workspaceMembersQuery
     ]);
 
@@ -481,6 +506,8 @@
     const eventsById = new Map((eventsResult.data || []).map(event =>
       [String(event.event_id), event]
     ));
+    state.events = eventsResult.data || [];
+    state.eventsById = eventsById;
     const activeEventIds = new Set((eventsResult.data || [])
       .filter(event => event.is_completed !== true)
       .map(event => String(event.event_id)));
@@ -585,6 +612,12 @@
   }
 
   function scrollToTaskRow(taskId) {
+    const target = state.tasks.find(task => String(task.task_id) === String(taskId));
+    if (target) {
+      // Mở chi tiết sự kiện của task để hàng chắc chắn hiển thị (kể cả khi không gần hạn).
+      state.detailEventId = String(target.event_id || "");
+      applyFilters();
+    }
     let taskIndex = state.filtered.findIndex(task => String(task.task_id) === String(taskId));
     if (taskIndex === -1) {
       if (dom.search) dom.search.value = "";
@@ -626,6 +659,7 @@
       ].join(" ").toLocaleLowerCase("vi");
 
       return task.is_cancelled !== true &&
+        (!state.detailEventId || String(task.event_id) === String(state.detailEventId)) &&
         (!query || haystack.includes(query)) &&
         (!state.group || roles.some(r =>
           normalizeFunctionGroup(r) === normalizeFunctionGroup(state.group)
@@ -653,6 +687,80 @@
     render();
   }
 
+  function taskRowHTML(task) {
+    const roles = [...new Set(task.assignments.map(a => a.role).filter(Boolean))];
+    const members = [...new Set(task.assignments.map(a => a.member_id).filter(Boolean))];
+    const backups = [...new Set(task.assignments.map(a => a.backup_member_id).filter(Boolean))];
+    const lateBy = overdueDays(task);
+    const editable = editableColumnsFor(task);
+    const editAttr = column => editable.includes(column)
+      ? ` class="editable-cell" title="Bấm đúp để sửa"`
+      : "";
+    return `
+          <tr class="task-row${lateBy ? " task-row-overdue" : ""}" data-task-id="${esc(task.task_id)}" tabindex="0">
+            <td class="task-name-cell${editable.includes("name") ? " editable-cell" : ""}"${editable.includes("name") ? ' title="Bấm đúp để sửa tên"' : ""}>${esc(task.task_title || task.submission_label || task.task_id)}<small class="task-row-meta">${esc(task.task_no ? `#${task.task_no} · ` : "")}${esc(task.submission_label || task.task_id)}</small></td>
+            <td><span class="event-color-dot" style="background:${esc(eventColorOf(task))}"></span>${esc([eventLabelOf(task), task.task_type].filter(Boolean).join(" · ") || "—")}</td>
+            <td>${roles.length ? roles.map(r => `<span class="group-chip">${esc(r)}</span>`).join(" ") : "—"}</td>
+            <td${editAttr("assignee")}>${members.length ? members.map(id => esc(memberLabel(id))).join(", ") : "Chưa phân công"}${backups.length ? `<br><small style="color:#64748b;">(Dự phòng: ${backups.map(id => esc(memberLabel(id))).join(", ")})</small>` : ""}</td>
+            <td>${esc(onAir(task))}</td>
+            <td${editAttr("deadline")}><span class="deadline-cell"><span>${esc(deadline(task))}</span>${lateBy ? `<span class="overdue-badge">Trễ hạn · ${lateBy} ngày</span>` : ""}</span></td>
+            <td>${esc(publicationStatus(task))}</td>
+            <td${editAttr("status")}>${task.is_cancelled === true ? '<span class="status-chip status-cancelled">Đã hủy</span>' : statusHTML(taskStatus(task))}</td>
+          </tr>`;
+  }
+
+  function renderGroupedByEvent() {
+    // Nhóm theo sự kiện; mỗi nhóm chỉ hiện việc gần hạn (7 ngày + quá hạn).
+    const groups = new Map();
+    state.filtered.forEach(task => {
+      const key = String(task.event_id || "");
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(task);
+    });
+    const totalsByEvent = new Map();
+    state.tasks.forEach(task => {
+      const key = String(task.event_id || "");
+      totalsByEvent.set(key, (totalsByEvent.get(key) || 0) + 1);
+    });
+    const ordered = [...groups.entries()].map(([eventId, tasks]) => {
+      const near = tasks.filter(isNearTerm).sort((a, b) =>
+        String(a.package_deadline_at || a.package_deadline_date || "9999")
+          .localeCompare(String(b.package_deadline_at || b.package_deadline_date || "9999")));
+      const overdueCount = tasks.filter(t => overdueDays(t) > 0).length;
+      return { eventId, tasks, near, overdueCount, total: totalsByEvent.get(eventId) || tasks.length };
+    }).sort((a, b) => {
+      const aKey = a.near[0] ? String(a.near[0].package_deadline_at || a.near[0].package_deadline_date || "") : "9999";
+      const bKey = b.near[0] ? String(b.near[0].package_deadline_at || b.near[0].package_deadline_date || "") : "9999";
+      return aKey.localeCompare(bKey);
+    });
+
+    let nearTotal = 0;
+    dom.tbody.innerHTML = ordered.map(group => {
+      nearTotal += group.near.length;
+      const sample = group.tasks[0];
+      const color = sample ? eventColorOf(sample) : "#3b82f6";
+      const label = sample ? eventLabelOf(sample) : group.eventId;
+      const header = `
+          <tr class="event-group-header" style="--event-color:${esc(color)}">
+            <td colspan="8">
+              <span class="event-color-dot" style="background:${esc(color)}"></span>
+              <strong>${esc(label)}</strong>
+              <span class="event-group-meta">${group.near.length} việc gần hạn${group.overdueCount ? ` · ${group.overdueCount} quá hạn` : ""} · tổng ${group.total} việc</span>
+              <button type="button" class="event-group-detail-btn" data-event-detail="${esc(group.eventId)}">Chi tiết</button>
+            </td>
+          </tr>`;
+      const body = group.near.length
+        ? group.near.map(taskRowHTML).join("")
+        : `<tr class="event-group-empty"><td colspan="8">Không có việc gần hạn trong 7 ngày tới. Bấm Chi tiết để xem toàn bộ.</td></tr>`;
+      return header + body;
+    }).join("");
+
+    text(dom.tableInfo, `${ordered.length} sự kiện · ${nearTotal} việc gần hạn (7 ngày + quá hạn)`);
+    text(dom.pageLabel, "—");
+    if (dom.previous) dom.previous.disabled = true;
+    if (dom.next) dom.next.disabled = true;
+  }
+
   function render() {
     renderTeamDeadlines();
     const counts = { total: state.tasks.length, not_started: 0, in_progress: 0, completed: 0, overdue: 0 };
@@ -673,38 +781,41 @@
     syncFilterControls();
     text(dom.resultInfo, `Có ${state.filtered.length} công việc phù hợp`);
 
-    const start = (state.page - 1) * PAGE_SIZE;
-    const rows = state.filtered.slice(start, start + PAGE_SIZE);
+    // Thanh chi tiết theo sự kiện (bước 4)
+    if (dom.detailEventBar) {
+      dom.detailEventBar.hidden = !state.detailEventId;
+      if (state.detailEventId && dom.detailEventLabel) {
+        const event = state.eventsById.get(String(state.detailEventId));
+        dom.detailEventLabel.innerHTML =
+          `<span class="event-color-dot" style="background:${esc(event ? eventColorOf({ event_id: state.detailEventId }) : "#3b82f6")}"></span>${esc(event?.event_label || state.detailEventId)}`;
+      }
+    }
 
     if (!state.tasks.length) {
       showMessage(
         "Hiện chưa có công việc nào thuộc các sự kiện đang hoạt động. Công việc của sự kiện đã hoàn tất có thể xem trong mục Lịch sử."
       );
-    } else if (!rows.length) {
+      syncResponsiveTableLabels(dom.tbody);
+      if (window.lucide) window.lucide.createIcons();
+      return;
+    }
+
+    if (!state.detailEventId) {
+      if (!state.filtered.length) showMessage("Không tìm thấy công việc phù hợp.");
+      else renderGroupedByEvent();
+      syncResponsiveTableLabels(dom.tbody);
+      if (window.lucide) window.lucide.createIcons();
+      return;
+    }
+
+    const start = (state.page - 1) * PAGE_SIZE;
+    const rows = state.filtered.slice(start, start + PAGE_SIZE);
+
+    if (!rows.length) {
       showMessage("Không tìm thấy công việc phù hợp.");
     }
     else {
-      dom.tbody.innerHTML = rows.map(task => {
-        const roles = [...new Set(task.assignments.map(a => a.role).filter(Boolean))];
-        const members = [...new Set(task.assignments.map(a => a.member_id).filter(Boolean))];
-        const backups = [...new Set(task.assignments.map(a => a.backup_member_id).filter(Boolean))];
-        const lateBy = overdueDays(task);
-        const editable = editableColumnsFor(task);
-        const editAttr = column => editable.includes(column)
-          ? ` class="editable-cell" title="Bấm đúp để sửa"`
-          : "";
-        return `
-          <tr class="task-row${lateBy ? " task-row-overdue" : ""}" data-task-id="${esc(task.task_id)}" tabindex="0">
-            <td class="task-name-cell${editable.includes("name") ? " editable-cell" : ""}"${editable.includes("name") ? ' title="Bấm đúp để sửa tên"' : ""}>${esc(task.task_title || task.submission_label || task.task_id)}<small class="task-row-meta">${esc(task.task_no ? `#${task.task_no} · ` : "")}${esc(task.submission_label || task.task_id)}</small></td>
-            <td>${esc([task.event_id, task.task_type].filter(Boolean).join(" · ") || "—")}</td>
-            <td>${roles.length ? roles.map(r => `<span class="group-chip">${esc(r)}</span>`).join(" ") : "—"}</td>
-            <td${editAttr("assignee")}>${members.length ? members.map(id => esc(memberLabel(id))).join(", ") : "Chưa phân công"}${backups.length ? `<br><small style="color:#64748b;">(Dự phòng: ${backups.map(id => esc(memberLabel(id))).join(", ")})</small>` : ""}</td>
-            <td>${esc(onAir(task))}</td>
-            <td${editAttr("deadline")}><span class="deadline-cell"><span>${esc(deadline(task))}</span>${lateBy ? `<span class="overdue-badge">Trễ hạn · ${lateBy} ngày</span>` : ""}</span></td>
-            <td>${esc(publicationStatus(task))}</td>
-            <td${editAttr("status")}>${task.is_cancelled === true ? '<span class="status-chip status-cancelled">Đã hủy</span>' : statusHTML(taskStatus(task))}</td>
-          </tr>`;
-      }).join("");
+      dom.tbody.innerHTML = rows.map(taskRowHTML).join("");
     }
 
     const pages = Math.max(1, Math.ceil(state.filtered.length / PAGE_SIZE));
@@ -1366,6 +1477,7 @@
       state.group = "";
       state.status = "all";
       state.overdueOnly = false;
+      state.detailEventId = null;
       dom.groupTabs.forEach(b => b.classList.toggle("active", !b.dataset.group));
       syncFilterControls();
       applyFilters();
@@ -1406,8 +1518,18 @@
     });
 
     dom.tbody?.addEventListener("click", event => {
+      const detailBtn = event.target.closest("[data-event-detail]");
+      if (detailBtn) {
+        state.detailEventId = detailBtn.dataset.eventDetail;
+        applyFilters();
+        return;
+      }
       const row = event.target.closest("[data-task-id]");
       if (row) openDetail(row.dataset.taskId);
+    });
+    dom.detailBackBtn?.addEventListener("click", () => {
+      state.detailEventId = null;
+      applyFilters();
     });
     dom.tbody?.addEventListener("dblclick", event => {
       const cell = event.target.closest("td");

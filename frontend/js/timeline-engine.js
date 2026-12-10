@@ -1065,6 +1065,9 @@
             const lastOnAir = plan.window ? vnParts(new Date(plan.window.end)).date : (onAirDates.slice(-1)[0] || vnParts(new Date(event.event_end)).date);
 
             // 2. Chèn / cập nhật bảng events
+            const planPackage = ["standard", "advanced", "vip"].includes(event.package)
+                ? event.package
+                : null;
             const eventPayload = {
                 event_id: targetEventId,
                 event_label: event.event_label || `Sự kiện ${targetEventId}`,
@@ -1074,14 +1077,15 @@
                 first_on_air_date: firstOnAir,
                 last_on_air_date: lastOnAir,
                 workspace_id: workspace.workspace_id,
-                status: event.status || "draft"
+                status: event.status || "draft",
+                ...(planPackage ? { package: planPackage } : {})
             };
 
             // Sự kiện ĐÃ TỒN TẠI (thêm task, hoặc lập timeline cho sự kiện người dùng đã tạo): chỉ cập nhật số task,
             // giữ nguyên tên / mô tả / trạng thái / khoảng ngày người dùng đã đặt (chỉ điền ngày nếu đang trống).
             const { data: existingEvent } = await client
                 .from("events")
-                .select("event_id, first_on_air_date, last_on_air_date")
+                .select("event_id, first_on_air_date, last_on_air_date, package, color")
                 .eq("event_id", targetEventId)
                 .maybeSingle();
 
@@ -1099,10 +1103,16 @@
                 const { error } = await client.from("events").update({
                     n_tasks: currentCount + tasks.length,
                     first_on_air_date: existingEvent.first_on_air_date || firstOnAir,
-                    last_on_air_date: existingEvent.last_on_air_date || lastOnAir
+                    last_on_air_date: existingEvent.last_on_air_date || lastOnAir,
+                    ...(planPackage ? { package: planPackage } : {})
                 }).eq("event_id", targetEventId);
                 eventError = error;
             } else {
+                // Sự kiện mới do AI tạo: gán màu chưa dùng để phân biệt trên lịch.
+                if (window.EventColors) {
+                    const { data: colorRows } = await client.from("events").select("color");
+                    eventPayload.color = window.EventColors.suggest((colorRows || []).map(r => r.color));
+                }
                 const { error } = await client.from("events").upsert(eventPayload, { onConflict: "event_id" });
                 eventError = error;
             }

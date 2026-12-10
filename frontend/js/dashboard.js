@@ -30,6 +30,8 @@ const DOM = {
     newEventOnAirDate: document.getElementById("newEventOnAirDate"),
     newEventOnAirDatePicker: document.getElementById("newEventOnAirDatePicker"),
     newEventDescription: document.getElementById("newEventDescription"),
+    newEventPackage: document.getElementById("newEventPackage"),
+    newEventColor: document.getElementById("newEventColor"),
     newEventAttachment: document.getElementById("newEventAttachment"),
     newEventAttachmentName: document.getElementById("newEventAttachmentName"),
     createEventFeedback: document.getElementById("createEventFeedback"),
@@ -963,6 +965,10 @@ function renderTimelinePlanCard(plan) {
             const result = await window.TimelineEngine.savePlanToSupabase(plan);
             const assignedCount = result.assigned_count ?? result.task_count;
             const unassignedCount = result.unassigned_count ?? 0;
+            const packageWarnings = await checkPackageMinimums(result.event_id);
+            const packageWarningText = packageWarnings.length
+                ? ` ⚠️ ${packageWarnings.join(" ")} Bản đã lưu vẫn giữ nguyên, bạn bổ sung thêm khi cần.`
+                : "";
             reportPlanSaved(result, assignedCount, unassignedCount);
             if (result.assignmentError) {
                 // Task đã lưu, phân công chưa lưu: báo rõ, KHÔNG hiện "thành công".
@@ -976,7 +982,7 @@ function renderTimelinePlanCard(plan) {
                 saveBtn.style.background = "#f59e0b";
                 saveBtn.innerHTML = `<i data-lucide="alert-triangle" style="width: 14px; height: 14px;"></i> Đã lưu task, phân công lỗi`;
                 statusMsg.style.color = "#dc2626";
-                statusMsg.textContent = `Đã lưu ${result.task_count} công việc vào sự kiện ${result.event_id}, nhưng lưu phân công thất bại: ${result.assignmentError}. Bạn phân công tay trong Danh sách công việc nhé.`;
+                statusMsg.textContent = `Đã lưu ${result.task_count} công việc vào sự kiện ${result.event_id}, nhưng lưu phân công thất bại: ${result.assignmentError}. Bạn phân công tay trong Danh sách công việc nhé.${packageWarningText}`;
                 initializeIcons();
 
                 state.pendingTimelinePlan = null;
@@ -1000,7 +1006,7 @@ function renderTimelinePlanCard(plan) {
             };
             saveBtn.style.background = "#10b981";
             saveBtn.innerHTML = `<i data-lucide="check" style="width: 14px; height: 14px;"></i> Đã lưu thành công!`;
-            statusMsg.textContent = `Đã lưu vào sự kiện ${result.event_id} với ${result.task_count} công việc${unassignedCount ? ` (${unassignedCount} chưa có người phụ trách)` : ""}.`;
+            statusMsg.textContent = `Đã lưu vào sự kiện ${result.event_id} với ${result.task_count} công việc${unassignedCount ? ` (${unassignedCount} chưa có người phụ trách)` : ""}.${packageWarningText}`;
             initializeIcons();
 
             state.pendingTimelinePlan = null;
@@ -1018,7 +1024,8 @@ function renderTimelinePlanCard(plan) {
                 content: `🎉 **${plan.mode === "add" ? "Đã thêm công việc vào sự kiện" : "Đã lưu thành công sự kiện"}:** **${result.event_label}** (Mã: \`${result.event_id}\`) vào cơ sở dữ liệu Supabase!\n\n` +
                          `✅ **Số công việc đã lưu:** ${result.task_count} công việc\n` +
                          `👥 **Đã phân công:** ${assignedCount}/${result.task_count} công việc` +
-                         (unassignedCount ? `\n⚠️ **Chưa có người phụ trách:** ${unassignedCount} công việc — bạn phân công tay trong [Danh sách công việc](task-list.html) nhé.` : "") + `\n` +
+                         (unassignedCount ? `\n⚠️ **Chưa có người phụ trách:** ${unassignedCount} công việc — bạn phân công tay trong [Danh sách công việc](task-list.html) nhé.` : "") +
+                         (packageWarnings.length ? `\n⚠️ **Chưa đủ số lượng tối thiểu của gói:** ${packageWarnings.join(" ")} Bản đã lưu vẫn giữ nguyên.` : "") + `\n` +
                          `📌 **Truy xuất dữ liệu:** Các công việc này hiện đã hiển thị đồng bộ trên [Danh sách công việc](task-list.html) và [Lịch & Deadline](task-calendar.html).\n` +
                          `🎯 Dashboard hiện đã tự động chuyển theo dõi sang sự kiện này.`
             };
@@ -1654,11 +1661,82 @@ function updateEventCreationAccess() {
     }
 }
 
+// Kiểm tra số lượng tối thiểu của gói sau khi lưu timeline (đa sự kiện bước 4):
+// thiếu thì cảnh báo nhưng vẫn giữ nguyên bản đã lưu.
+async function checkPackageMinimums(eventId) {
+    const warnings = [];
+    try {
+        const client = window.supabaseClient;
+        if (!client || !eventId) return warnings;
+        const { data: eventRow } = await client
+            .from("events").select("package").eq("event_id", eventId).maybeSingle();
+        const pkg = eventRow?.package;
+        if (!pkg) return warnings;
+        const { data: mins } = await client
+            .from("package_minimums").select("*").eq("package", pkg).maybeSingle();
+        if (!mins) return warnings;
+        const pkgLabel = { standard: "Tiêu chuẩn", advanced: "Nâng cao", vip: "VIP" }[pkg] || pkg;
+        const fnLabel = { content: "Nội dung", design: "Thiết kế", photo: "Chụp hình", edit: "Dựng phim" };
+
+        if (mins.min_tasks != null) {
+            const { count } = await client.from("tasks")
+                .select("task_id", { count: "exact", head: true })
+                .eq("event_id", eventId).neq("is_cancelled", true);
+            if ((count || 0) < mins.min_tasks) {
+                warnings.push(`Gói ${pkgLabel} yêu cầu tối thiểu ${mins.min_tasks} task, sự kiện hiện có ${count || 0} task.`);
+            }
+        }
+        if (mins.min_members_per_function) {
+            const { data: rows } = await client.from("event_members")
+                .select("function_group").eq("event_id", eventId);
+            const byFn = {};
+            (rows || []).forEach(r => { byFn[r.function_group] = (byFn[r.function_group] || 0) + 1; });
+            Object.entries(mins.min_members_per_function).forEach(([fn, min]) => {
+                if ((byFn[fn] || 0) < min) {
+                    warnings.push(`Nhóm ${fnLabel[fn] || fn} cần tối thiểu ${min} thành viên, hiện có ${byFn[fn] || 0}.`);
+                }
+            });
+        }
+        if (mins.min_tasks_per_function) {
+            const { data: taskRows } = await client.from("tasks")
+                .select("task_id").eq("event_id", eventId).neq("is_cancelled", true);
+            const ids = (taskRows || []).map(t => t.task_id);
+            if (ids.length) {
+                const { data: assigns } = await client.from("task_assignments")
+                    .select("task_id, role").in("task_id", ids);
+                const byFn = {};
+                const seen = new Set();
+                (assigns || []).forEach(a => {
+                    const fn = String(a.role || "").toLowerCase();
+                    const key = `${a.task_id}|${fn}`;
+                    if (!seen.has(key)) { seen.add(key); byFn[fn] = (byFn[fn] || 0) + 1; }
+                });
+                Object.entries(mins.min_tasks_per_function).forEach(([fn, min]) => {
+                    if ((byFn[fn] || 0) < min) {
+                        warnings.push(`Nhóm ${fnLabel[fn] || fn} cần tối thiểu ${min} task, hiện có ${byFn[fn] || 0}.`);
+                    }
+                });
+            }
+        }
+    } catch (err) {
+        console.warn("[Dashboard] Không kiểm tra được số lượng tối thiểu của gói:", err);
+    }
+    return warnings;
+}
+
 function openCreateEventModal() {
     if (!canCreateEvent() || !DOM.createEventModal) return;
     DOM.createEventFeedback.textContent = "";
     DOM.createEventFeedback.classList.remove("is-error");
     DOM.createEventModal.hidden = false;
+    // Gợi ý màu chưa dùng bởi sự kiện khác (đa sự kiện bước 4).
+    if (DOM.newEventColor && window.EventColors && window.supabaseClient) {
+        window.supabaseClient.from("events").select("color").then(({ data }) => {
+            if (DOM.newEventColor) {
+                DOM.newEventColor.value = window.EventColors.suggest((data || []).map(e => e.color));
+            }
+        }).catch(() => { /* giữ màu mặc định */ });
+    }
     DOM.newEventName?.focus();
 }
 
@@ -1850,6 +1928,12 @@ function initializeCreateEventModal() {
                 return match ? Math.max(highest, Number(match[1])) : highest;
             }, 0);
             const eventId = `EVT_${String(highestEventNumber + 1).padStart(2, "0")}`;
+            const eventPackage = ["standard", "advanced", "vip"].includes(DOM.newEventPackage?.value)
+                ? DOM.newEventPackage.value
+                : "standard";
+            const eventColor = window.EventColors?.isValidColor(DOM.newEventColor?.value)
+                ? DOM.newEventColor.value.toLowerCase()
+                : null;
             const eventPayload = {
                 event_id: eventId,
                 event_label: eventName,
@@ -1860,7 +1944,9 @@ function initializeCreateEventModal() {
                 last_on_air_date: endDate,
                 is_completed: false,
                 workspace_id: state.workspaceId,
-                status: "draft"
+                status: "draft",
+                package: eventPackage,
+                color: eventColor
             };
             let createdEvent;
             if (attachmentFile) {
@@ -1929,6 +2015,19 @@ function initializeCreateEventModal() {
             }
 
             window.GeminiService.eventsCache = null;
+            // Gói + màu (đa sự kiện bước 4): đường RPC không nhận 2 trường này nên cập nhật sau;
+            // đường insert trực tiếp đã gồm trong payload, cập nhật lại vô hại.
+            createdEvent.package = eventPackage;
+            createdEvent.color = eventColor;
+            try {
+                const { error: pkgErr } = await client
+                    .from("events")
+                    .update({ package: eventPackage, color: eventColor })
+                    .eq("event_id", eventId);
+                if (pkgErr) console.warn("[Dashboard] Chưa lưu được gói/màu sự kiện:", pkgErr.message);
+            } catch (persistErr) {
+                console.warn("[Dashboard] Chưa lưu được gói/màu sự kiện:", persistErr);
+            }
             // Ngày on-air (không bắt buộc): lưu vào cột on_air_date nếu migration đã chạy;
             // nếu cột chưa có thì bỏ qua im lặng, ngày vẫn giữ trong phiên làm việc này
             // và task live (chụp hình...) vẫn neo đúng ngày đó khi tạo timeline.

@@ -344,6 +344,20 @@
                         >
                     </div>
                 </label>
+                <div class="event-modal-date-fields">
+                    <label class="event-modal-field">
+                        <span>Gói timeline</span>
+                        <select id="newEventPackage" name="eventPackage">
+                            <option value="standard" selected>Tiêu chuẩn (tối thiểu 8 task)</option>
+                            <option value="advanced">Nâng cao</option>
+                            <option value="vip">VIP</option>
+                        </select>
+                    </label>
+                    <label class="event-modal-field">
+                        <span>Màu sự kiện <small style="font-weight: 400; color: #64748b;">(hiển thị trên lịch và danh sách việc)</small></span>
+                        <input id="newEventColor" name="eventColor" type="color" value="#e11d48">
+                    </label>
+                </div>
                 <label class="event-modal-field">
                     <span>Mô tả sự kiện</span>
                     <textarea
@@ -392,6 +406,8 @@
 
     <!-- Supabase Connection -->
     <script src="../js/supabase.js"></script>
+
+    <script src="../js/event-colors.js"></script>
 
     <script src="../js/app-feedback.js?v=202612051424"></script>
     <!-- Shared Sidebar -->

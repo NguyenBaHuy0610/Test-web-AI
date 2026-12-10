@@ -15,6 +15,8 @@
     const state = {
         tasks: [],
         assignments: [],
+        events: [],
+        selectedEventIds: new Set(),
         currentDate: new Date(),
         selectedDate: new Date(),
         view: "month",
@@ -55,6 +57,7 @@
         dateFrom: $("#calendarDateFrom"),
         dateTo: $("#calendarDateTo"),
         currentEvent: $("#calendarCurrentEvent"),
+        eventFilter: $("#calendarEventFilter"),
 
         monthView: $("#monthView"),
         weekView: $("#weekView"),
@@ -338,38 +341,88 @@
             today <= startOfDay(end);
     }
 
-    function getCurrentEventId() {
-        const selectedEventId = localStorage.getItem("mediatask_active_event_id");
-        const events = new Map();
-        state.tasks.forEach(task => {
-            const id = String(task.event_id || "");
-            if (id && !events.has(id)) events.set(id, getTaskEvent(task));
-        });
+    function getTaskEventColor(task) {
+        const event = getTaskEvent(task) || state.events.find(
+            item => String(item.event_id) === String(task.event_id)
+        );
+        return window.EventColors
+            ? window.EventColors.colorFor(event || task.event_id)
+            : "#3b82f6";
+    }
 
-        const selectedEvent = selectedEventId ? events.get(selectedEventId) : null;
-        if (selectedEvent && selectedEvent.is_completed !== true) {
-            return selectedEventId;
-        }
+    function isEventUnfinished(event) {
+        if (!event || event.is_completed === true) return false;
+        const status = String(event.status || "").trim().toLowerCase();
+        return status !== "finished" && status !== "completed" && status !== "cancelled";
+    }
 
-        for (const [id, event] of events) {
-            if (isEventOngoing(event)) return id;
+    const EVENT_SELECTION_KEY = "mediatask_calendar_events_v1";
+
+    function initEventSelection() {
+        const validIds = new Set(state.events.map(e => String(e.event_id)));
+        let stored = null;
+        try {
+            const raw = localStorage.getItem(EVENT_SELECTION_KEY);
+            if (raw) stored = JSON.parse(raw);
+        } catch { stored = null; }
+        if (Array.isArray(stored)) {
+            state.selectedEventIds = new Set(
+                stored.map(String).filter(id => validIds.has(id))
+            );
+        } else {
+            // Mặc định: tick mọi sự kiện chưa xong mà người dùng được thấy.
+            state.selectedEventIds = new Set(
+                state.events.filter(isEventUnfinished).map(e => String(e.event_id))
+            );
         }
-        return "";
+    }
+
+    function persistEventSelection() {
+        try {
+            localStorage.setItem(
+                EVENT_SELECTION_KEY,
+                JSON.stringify([...state.selectedEventIds])
+            );
+        } catch { /* bỏ qua nếu localStorage không khả dụng */ }
+    }
+
+    function renderEventFilter() {
+        if (elements.currentEvent) {
+            elements.currentEvent.textContent = state.events.length
+                ? `${state.selectedEventIds.size}/${state.events.length} sự kiện`
+                : "Chưa có sự kiện";
+        }
+        if (!elements.eventFilter) return;
+        if (!state.events.length) {
+            elements.eventFilter.innerHTML = "";
+            return;
+        }
+        const items = state.events.map(event => {
+            const id = String(event.event_id);
+            const color = window.EventColors
+                ? window.EventColors.colorFor(event)
+                : "#3b82f6";
+            const status = String(event.status || "").toLowerCase();
+            const statusSuffix = status === "draft" ? " (Nháp)"
+                : status === "finished" || event.is_completed === true ? " (Đã xong)"
+                : "";
+            return `
+                <label class="calendar-event-option">
+                    <input type="checkbox" data-calendar-event="${escapeHTML(id)}"${state.selectedEventIds.has(id) ? " checked" : ""}>
+                    <span class="event-color-dot" style="background:${escapeHTML(color)}"></span>
+                    <span>${escapeHTML(event.event_label || id)}${statusSuffix}</span>
+                </label>`;
+        }).join("");
+        elements.eventFilter.innerHTML = `
+            <div class="calendar-event-filter-actions">
+                <button type="button" data-calendar-events-all>Tất cả</button>
+                <button type="button" data-calendar-events-none>Bỏ chọn</button>
+            </div>
+            <div class="calendar-event-options">${items}</div>`;
     }
 
     function renderCurrentEvent() {
-        if (!elements.currentEvent) return;
-
-        const eventId = getCurrentEventId();
-        const task = state.tasks.find(
-            item => String(item.event_id || "") === eventId
-        );
-        const label = task
-            ? getTaskEventLabel(task)
-            : "Không có sự kiện đang diễn ra";
-
-        elements.currentEvent.textContent = label;
-        elements.currentEvent.title = label;
+        renderEventFilter();
     }
 
     function priorityLabel(priority) {
@@ -381,12 +434,10 @@
     }
 
     function getTaskRows() {
-        const currentEventId = getCurrentEventId();
         let rows = state.tasks.filter(task =>
             !task.is_cancelled &&
             task.status !== "cancelled" &&
-            currentEventId &&
-            String(task.event_id || "") === currentEventId
+            state.selectedEventIds.has(String(task.event_id || ""))
         );
 
         if (state.myTasksOnly && state.currentMemberId) {
@@ -547,7 +598,7 @@
                         data-task-id="${escapeHTML(task.task_id)}">
 
                     <span class="upcoming-task-title">
-                        ${renderIcon("calendar")}
+                        <span class="event-color-dot" style="background:${escapeHTML(getTaskEventColor(task))}"></span>
                         <span>
                             ${escapeHTML(task.task_title || "Công việc chưa có tên")}
                         </span>
@@ -560,6 +611,8 @@
                                 ? ` · ${escapeHTML(formatTime(task.package_deadline_time))}`
                                 : ""}
                         </span>
+
+                        <span>${escapeHTML(getTaskEventLabel(task))}</span>
 
                         <span>${escapeHTML(getTaskRoles(task))}</span>
                     </span>
@@ -627,8 +680,9 @@
             const taskMarkup = dayTasks.slice(0, 3).map(({ task, deadline }) => `
                 <button type="button"
                         class="month-day-task ${getDeadlineClass(task, deadline)}"
+                        style="--event-color:${escapeHTML(getTaskEventColor(task))}"
                         data-task-id="${escapeHTML(task.task_id)}"
-                        title="${escapeHTML(task.task_title || "")}">
+                        title="${escapeHTML(task.task_title || "")} · ${escapeHTML(getTaskEventLabel(task))}">
 
                     ${escapeHTML(task.task_title || "Công việc")}
 
@@ -737,11 +791,14 @@
                             ${dayItems.length ? dayItems.map(({ task, deadline }) => `
                                 <button type="button"
                                         class="week-task-card ${getDeadlineClass(task, deadline)}"
+                                        style="--event-color:${escapeHTML(getTaskEventColor(task))}"
                                         data-task-id="${escapeHTML(task.task_id)}">
 
                                     <strong>
                                         ${escapeHTML(task.task_title || "Công việc")}
                                     </strong>
+
+                                    <span>${escapeHTML(getTaskEventLabel(task))}</span>
 
                                     <span>${escapeHTML(getTaskRoles(task))}</span>
 
@@ -822,9 +879,11 @@
                     <article class="day-task-card"
                              role="button"
                              tabindex="0"
+                             style="--event-color:${escapeHTML(getTaskEventColor(task))}"
                              data-task-id="${escapeHTML(task.task_id)}">
 
                         <h3>
+                            <span class="event-color-dot" style="background:${escapeHTML(getTaskEventColor(task))}"></span>
                             ${escapeHTML(task.task_title || "Công việc chưa có tên")}
                         </h3>
 
@@ -833,6 +892,10 @@
                         </p>
 
                         <div class="day-task-card-meta">
+
+                            <span>
+                                ${escapeHTML(getTaskEventLabel(task))}
+                            </span>
 
                             <span>
                                 Deadline: ${formatDate(deadline)}
@@ -1010,10 +1073,11 @@
 
                         <div class="gantt-task-name">
 
+                            <span class="event-color-dot" style="background:${escapeHTML(getTaskEventColor(task))}"></span>
                             ${escapeHTML(task.task_title || (isEnglish ? "Untitled task" : "Công việc chưa có tên"))}
 
                             <span class="gantt-task-subtitle">
-                                ${escapeHTML(statusLabel(getStatus(task)))} · ${progress}%
+                                ${escapeHTML(getTaskEventLabel(task))} · ${escapeHTML(statusLabel(getStatus(task)))} · ${progress}%
                             </span>
 
                         </div>
@@ -1041,7 +1105,7 @@
                         ${todayLabel}
                         <button type="button"
                                 class="gantt-bar ${completed ? "is-completed" : ""}"
-                                style="--gantt-bar-left:${leftPercent}%;--gantt-bar-width:${widthPercent}%;--gantt-progress:${progress}%"
+                                style="--gantt-bar-left:${leftPercent}%;--gantt-bar-width:${widthPercent}%;--gantt-progress:${progress}%;--event-color:${escapeHTML(getTaskEventColor(task))}"
                                 data-task-id="${escapeHTML(task.task_id)}"
                                 title="${escapeHTML(title)}"
                                 aria-label="${escapeHTML(title)}">
@@ -1333,6 +1397,28 @@
             syncPeriodControls();
             renderAll();
         });
+        elements.eventFilter?.addEventListener("change", event => {
+            const checkbox = event.target.closest("[data-calendar-event]");
+            if (!checkbox) return;
+            const id = String(checkbox.dataset.calendarEvent);
+            if (checkbox.checked) state.selectedEventIds.add(id);
+            else state.selectedEventIds.delete(id);
+            persistEventSelection();
+            renderEventFilter();
+            renderAll();
+        });
+        elements.eventFilter?.addEventListener("click", event => {
+            if (event.target.closest("[data-calendar-events-all]")) {
+                state.selectedEventIds = new Set(state.events.map(e => String(e.event_id)));
+            } else if (event.target.closest("[data-calendar-events-none]")) {
+                state.selectedEventIds = new Set();
+            } else {
+                return;
+            }
+            persistEventSelection();
+            renderEventFilter();
+            renderAll();
+        });
         elements.dateFrom?.addEventListener("change", event => {
             state.customDateFrom = event.target.value;
             renderAll();
@@ -1612,7 +1698,12 @@
         );
 
         try {
-            const [tasksResult, assignmentsResult] = await Promise.all([
+            const [eventsResult, tasksResult, assignmentsResult] = await Promise.all([
+
+                client
+                    .from("events")
+                    .select("event_id, event_label, status, is_completed, color, first_on_air_date, last_on_air_date")
+                    .order("first_on_air_date", { ascending: false, nullsFirst: false }),
 
                 client
                     .from("tasks")
@@ -1645,6 +1736,7 @@
                             category_note,
                             is_completed,
                             status,
+                            color,
                             first_on_air_date,
                             last_on_air_date
                         )
@@ -1679,8 +1771,21 @@
                 throw assignmentsResult.error;
             }
 
+            state.events = eventsResult.error ? [] : (eventsResult.data || []);
             state.tasks = tasksResult.data || [];
             state.assignments = assignmentsResult.data || [];
+            if (!state.events.length && state.tasks.length) {
+                // Dự phòng: suy ra danh sách sự kiện từ task đã tải.
+                const derived = new Map();
+                state.tasks.forEach(task => {
+                    const id = String(task.event_id || "");
+                    if (id && !derived.has(id)) {
+                        derived.set(id, { event_id: id, ...(getTaskEvent(task) || {}) });
+                    }
+                });
+                state.events = [...derived.values()];
+            }
+            initEventSelection();
             renderCurrentEvent();
             syncPeriodControls();
 

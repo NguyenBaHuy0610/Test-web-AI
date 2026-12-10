@@ -2813,3 +2813,14 @@ button.summary-card {
         box-shadow: none;
     }
 }
+
+/* ===== Multi-event step 4: grouped task list ===== */
+.event-color-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; vertical-align: middle; margin-right: 6px; }
+.event-group-header td { background: color-mix(in srgb, var(--event-color, #3b82f6) 12%, white); border-left: 4px solid var(--event-color, #3b82f6); padding: 10px 12px; }
+.event-group-meta { color: #64748b; margin-left: 8px; font-size: 0.9em; }
+.event-group-detail-btn { float: right; padding: 3px 12px; border: 1px solid var(--event-color, #3b82f6); border-radius: 999px; background: #fff; color: #1e293b; font: inherit; font-size: 0.9em; cursor: pointer; }
+.event-group-empty td { color: #64748b; padding: 8px 12px; }
+.task-detail-event-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+.task-detail-back { padding: 4px 12px; border: 1px solid #cbd5e1; border-radius: 999px; background: #fff; font: inherit; cursor: pointer; }
+.task-detail-event-label { font-weight: 700; }
+.task-detail-event-note { color: #64748b; font-size: 0.9em; }

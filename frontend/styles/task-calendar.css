@@ -477,7 +477,7 @@ svg {
 .week-day-date { display: inline-flex; align-items: center; justify-content: center; width: 27px; height: 27px; margin-top: var(--space-1); border-radius: 50%; color: var(--text-primary); font-size: var(--fs-sm); font-weight: 700; }
 .week-day-column.is-today .week-day-date { color: var(--palette-color-fff); background: var(--primary); }
 .week-day-tasks { display: flex; flex-direction: column; gap: var(--space-1-5); padding: var(--space-2) 5px; }
-.week-task-card { width: 100%; padding: var(--space-2) 7px; border: 1px solid var(--border); border-radius: var(--radius-soft); background: var(--surface-secondary); text-align: left; cursor: pointer; transition: var(--transition); }
+.week-task-card { width: 100%; padding: var(--space-2) 7px; border: 1px solid var(--border); border-left: 3px solid var(--event-color, var(--primary)); border-radius: var(--radius-soft); background: var(--surface-secondary); text-align: left; cursor: pointer; transition: var(--transition); }
 .week-task-card:hover { border-color: var(--primary); background: var(--primary-soft); }
 .week-task-card strong { display: block; color: var(--text-primary); font-size: var(--fs-sm); line-height: 1.35; overflow-wrap: anywhere; }
 .week-task-card span { display: block; margin-top: 5px; color: var(--text-muted); font-size: var(--fs-sm); }
@@ -489,7 +489,7 @@ svg {
 .day-date-banner strong { display: block; color: var(--text-primary); font-size: var(--fs-sm); }
 .day-date-banner span { color: var(--text-muted); font-size: var(--fs-sm); }
 .day-task-list { display: flex; flex-direction: column; gap: var(--space-2-5); padding-top: 14px; }
-.day-task-card { padding: 15px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-secondary); cursor: pointer; transition: var(--transition); }
+.day-task-card { padding: 15px; border: 1px solid var(--border); border-left: 4px solid var(--event-color, var(--primary)); border-radius: var(--radius-md); background: var(--surface-secondary); cursor: pointer; transition: var(--transition); }
 .day-task-card:hover { border-color: var(--primary); box-shadow: var(--shadow-sm); }
 .day-task-card h3 { margin-bottom: var(--space-1-5); color: var(--text-primary); font-size: var(--fs-sm); }
 .day-task-card p { margin-bottom: 9px; color: var(--text-secondary); font-size: var(--fs-sm); }
@@ -737,3 +737,15 @@ svg {
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* ===== Multi-event step 4: per-event colors + event filter ===== */
+.month-day-task { border-left-color: var(--event-color, var(--primary)); }
+.gantt-bar { border-color: var(--event-color, var(--palette-color-e995b9)); background: color-mix(in srgb, var(--event-color, var(--palette-color-f9d5e6)) 28%, white); color: var(--text-primary); }
+.gantt-bar::before { background: var(--event-color, var(--primary-dark)); }
+.event-color-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; vertical-align: middle; margin-right: 6px; }
+.calendar-event-filter { margin-top: 6px; }
+.calendar-event-filter-actions { display: flex; gap: 6px; margin-bottom: 6px; }
+.calendar-event-filter-actions button { padding: 2px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-secondary); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.calendar-event-options { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; }
+.calendar-event-option { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-primary); cursor: pointer; }
+.calendar-event-option input { accent-color: var(--primary); }
