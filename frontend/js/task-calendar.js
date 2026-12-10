@@ -342,9 +342,12 @@
     }
 
     function getTaskEventColor(task) {
-        const event = getTaskEvent(task) || state.events.find(
+        // Embedded events(...) không có event_id: phải gắn id của task vào
+        // trước khi băm màu dự phòng, nếu không mọi sự kiện cùng một màu.
+        const embedded = getTaskEvent(task);
+        const event = state.events.find(
             item => String(item.event_id) === String(task.event_id)
-        );
+        ) || (embedded ? { ...embedded, event_id: task.event_id } : null);
         return window.EventColors
             ? window.EventColors.colorFor(event || task.event_id)
             : "#3b82f6";
