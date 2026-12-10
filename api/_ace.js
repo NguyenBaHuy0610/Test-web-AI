@@ -72,7 +72,7 @@ Hệ thống AECPT có các phần chính:
 - Thành viên (Members): Trưởng nhóm (Leader) thêm thành viên, phân vai trò và kỹ năng.
 - Lịch sử (History): nhật ký thay đổi công việc.
 - Cài đặt (Settings): thông báo, giao diện sáng/tối, ngôn ngữ.
-- Mỗi workspace chỉ có tối đa 1 sự kiện đang diễn ra (active) tại một thời điểm.
+- Một workspace có thể có nhiều sự kiện chạy song song; mỗi thành viên chỉ thấy các sự kiện mình tham gia, Trưởng nhóm workspace thấy mọi sự kiện.
 - Hệ thống tự gửi thông báo trong ứng dụng và email nhắc deadline, bình luận nhắc tên (@).
 
 Quy tắc trả lời:
@@ -412,7 +412,20 @@ async function buildTaskContext(user, token, membership, env, preferredEventId) 
       token, env);
   }
   const event = pickCurrentEvent(events, preferredEventId);
-  const isLeader = membership.role === "leader";
+  // Vai trò Trưởng nhóm tính theo sự kiện (đa sự kiện): Leader cấp
+  // workspace luôn là trưởng nhóm; thành viên thường là trưởng nhóm
+  // của sự kiện đang xét nếu có dòng event_members vai trò leader.
+  let isLeader = membership.role === "leader";
+  if (!isLeader && event && membership.memberId) {
+    try {
+      const leaderRows = await sbGet(
+        `event_members?select=event_role&event_id=eq.${encodeURIComponent(event.event_id)}&member_id=eq.${encodeURIComponent(membership.memberId)}&event_role=eq.leader&limit=1`,
+        token, env);
+      isLeader = Array.isArray(leaderRows) && leaderRows.length > 0;
+    } catch (leaderError) {
+      isLeader = false;
+    }
+  }
   let text;
   let visible = [];
   let byTask = new Map();
@@ -487,9 +500,10 @@ async function buildTaskContext(user, token, membership, env, preferredEventId) 
       });
       return `${i + 1}. [${t.task_id}] "${t.task_title}" | Hạn chót: ${deadline} | On-air: ${t.on_air_date || "chưa có"} | ${status} | Phụ trách: ${who}${deps.length ? ` | Phụ thuộc: ${deps.join("; ")}` : ""}`;
     });
-    // Thông tin sự kiện hiển thị cho mọi người trong workspace (Leader lẫn
-    // Thành viên đều đọc được events qua RLS); chỉ danh sách công việc bên
-    // dưới mới lọc theo vai trò (Thành viên chỉ thấy task của mình).
+    // Thông tin sự kiện hiển thị cho người được đọc sự kiện đó qua RLS
+    // (Trưởng nhóm workspace thấy mọi sự kiện; Thành viên chỉ thấy sự
+    // kiện mình tham gia); danh sách công việc bên dưới lọc thêm theo
+    // vai trò (Thành viên chỉ thấy task của mình).
     const doneCount = (tasks || []).filter(t => t.post_done || t.status === "completed").length;
     const note = String(event.category_note || "").replace(/\s+/g, " ").trim().slice(0, 500);
     const eventInfo = [
@@ -856,7 +870,26 @@ async function handleTimelineChat({ authHeader, body, env }) {
       throw bad(502, "Không kiểm tra được quyền của bạn, vui lòng thử lại.");
     }
     if (membership.role !== "leader") {
-      throw bad(403, "Chỉ Trưởng nhóm mới dùng được tính năng lập timeline. Bạn có thể hỏi ACE để được hỗ trợ.");
+      // Trưởng nhóm theo sự kiện cũng được lập timeline: nếu yêu cầu
+      // nêu rõ sự kiện thì phải là trưởng nhóm của sự kiện đó, không
+      // thì phải là trưởng nhóm của ít nhất một sự kiện. Việc ghi dữ
+      // liệu sau đó vẫn bị RLS kiểm tra theo từng sự kiện.
+      const wantedEventId = String(body?.eventId || body?.event_id || body?.context?.eventId || body?.context?.event_id || "").slice(0, 80);
+      let eventLeader = false;
+      if (membership.memberId) {
+        try {
+          const q = wantedEventId
+            ? `event_members?select=event_role&member_id=eq.${encodeURIComponent(membership.memberId)}&event_role=eq.leader&event_id=eq.${encodeURIComponent(wantedEventId)}&limit=1`
+            : `event_members?select=event_role&member_id=eq.${encodeURIComponent(membership.memberId)}&event_role=eq.leader&limit=1`;
+          const rows = await sbGet(q, token, env);
+          eventLeader = Array.isArray(rows) && rows.length > 0;
+        } catch (leaderError) {
+          eventLeader = false;
+        }
+      }
+      if (!eventLeader) {
+        throw bad(403, "Chỉ Trưởng nhóm mới dùng được tính năng lập timeline. Bạn có thể hỏi ACE để được hỗ trợ.");
+      }
     }
 
     const system = String(body?.system || "").slice(0, 40000);
