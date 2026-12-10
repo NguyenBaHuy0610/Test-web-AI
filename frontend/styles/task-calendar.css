@@ -749,3 +749,5 @@ svg {
 .calendar-event-options { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; }
 .calendar-event-option { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-primary); cursor: pointer; }
 .calendar-event-option input { accent-color: var(--primary); }
+.month-day-task.is-overdue, .month-day-task.is-completed { border-left: 4px solid var(--event-color, var(--primary)); }
+.week-task-card.is-overdue, .week-task-card.is-completed { border-left: 4px solid var(--event-color, var(--primary)); }

@@ -50,7 +50,8 @@ const DOM = {
     activeEventTasksCount: document.getElementById("activeEventTasksCount"),
     activeEventStatus: document.getElementById("activeEventStatus"),
     toggleActiveEventDetails: document.getElementById("toggleActiveEventDetails"),
-    completeEventButton: document.getElementById("completeEventButton")
+    completeEventButton: document.getElementById("completeEventButton"),
+    createAnotherEventButton: document.getElementById("createAnotherEventButton")
 };
 const INITIAL_DASHBOARD_CHAT_HTML = DOM.chatMessages?.innerHTML || "";
 
@@ -1659,6 +1660,9 @@ function updateEventCreationAccess() {
     if (DOM.createEventAction) {
         DOM.createEventAction.hidden = !allowed;
     }
+    if (DOM.createAnotherEventButton) {
+        DOM.createAnotherEventButton.hidden = !allowed;
+    }
 }
 
 // Kiểm tra số lượng tối thiểu của gói sau khi lưu timeline (đa sự kiện bước 4):
@@ -2084,6 +2088,7 @@ function initializeCreateEventModal() {
     });
 
     DOM.closeCreateEventModal?.addEventListener("click", closeCreateEventModal);
+    DOM.createAnotherEventButton?.addEventListener("click", openCreateEventModal);
     DOM.cancelCreateEvent?.addEventListener("click", closeCreateEventModal);
     DOM.createEventModal?.addEventListener("click", event => {
         if (event.target === DOM.createEventModal) closeCreateEventModal();
@@ -2203,6 +2208,11 @@ function updateEventCardUI(event) {
         DOM.completeEventButton.hidden = isCompleted || !isLeader;
         DOM.completeEventButton.disabled = false;
         DOM.completeEventButton.textContent = "Hoàn tất sự kiện";
+    }
+
+    // Đa sự kiện: luôn có lối tạo thêm sự kiện song song (bước 4).
+    if (DOM.createAnotherEventButton) {
+        DOM.createAnotherEventButton.hidden = !canCreateEvent();
     }
 
     DOM.activeEventCard.style.display = "flex";
