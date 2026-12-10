@@ -2330,9 +2330,26 @@ async function handleEventMemberAction(event) {
         const name = row.members?.member_label || memberId;
         const eventLabel = eventMembersState.events
             .find(e => e.event_id === eventMembersState.selectedEventId)?.event_label || "";
-        if (!window.confirm(`Xóa ${name} khỏi sự kiện "${eventLabel}"? Tài khoản và lịch sử công việc vẫn được giữ lại.`)) {
+        // Two-step confirm on the button itself instead of
+        // window.confirm: clearer on mobile and testable.
+        if (button.dataset.confirming !== "1") {
+            button.dataset.confirming = "1";
+            button.textContent = "Xác nhận xóa?";
+            button.classList.add("is-confirming");
+            setEventMemberFeedback(
+                `Nhấn "Xác nhận xóa?" để xóa ${name} khỏi sự kiện "${eventLabel}". Tài khoản và lịch sử công việc vẫn được giữ lại.`,
+                "info"
+            );
+            window.setTimeout(() => {
+                if (button.isConnected && button.dataset.confirming === "1") {
+                    button.dataset.confirming = "";
+                    button.textContent = "Xóa";
+                    button.classList.remove("is-confirming");
+                }
+            }, 6000);
             return;
         }
+        button.dataset.confirming = "";
         eventMembersState.busy = true;
         try {
             const { data, error } = await window.supabaseClient.rpc("aecpt_remove_event_member", {

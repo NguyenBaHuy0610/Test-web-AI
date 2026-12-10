@@ -1923,3 +1923,9 @@ button {
         width: 100%;
     }
 }
+
+.event-member-actions button.is-confirming {
+    border-color: #d9534f;
+    color: #d9534f;
+    font-weight: 700;
+}
