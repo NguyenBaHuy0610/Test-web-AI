@@ -1240,10 +1240,34 @@
                 }
             });
 
-            const { error: tasksError } = await client.from("tasks").insert(taskInserts);
+            // Trigger guard phía DB (aecpt_tasks_guard) LUÔN sinh lại
+            // task_id dạng T_... khi INSERT, bỏ qua mã T### phía client.
+            // Phải lấy mã thật từ dòng trả về rồi mới ghi phân công, nếu
+            // không phân công sẽ trỏ tới mã không tồn tại và bị RLS chặn
+            // (task_event_id không tìm thấy sự kiện) — lỗi 2026-12-11.
+            const { data: insertedTasks, error: tasksError } = await client
+                .from("tasks")
+                .insert(taskInserts)
+                .select("task_id, task_no");
             if (tasksError) {
                 console.error("[TimelineEngine] Lỗi lưu tasks vào Supabase:", tasksError);
                 throw new Error(`Lỗi khi lưu danh sách công việc vào Supabase: ${tasksError.message}`);
+            }
+            const realIdByNo = new Map((insertedTasks || []).map(r => [r.task_no, r.task_id]));
+            if (realIdByNo.size) {
+                taskInserts.forEach(row => {
+                    const real = realIdByNo.get(row.task_no);
+                    if (real) row.task_id = real;
+                });
+                tasks.forEach(t => {
+                    const real = realIdByNo.get(t.db_task_no);
+                    if (real) t.db_task_id = real;
+                });
+                assignmentInserts.forEach(a => {
+                    const no = Number(String(a.task_id).replace(/^T/, ""));
+                    const real = realIdByNo.get(no);
+                    if (real) a.task_id = real;
+                });
             }
 
             // Lỗi chèn phân công KHÔNG được chỉ warn: trước đây nó khiến app báo
