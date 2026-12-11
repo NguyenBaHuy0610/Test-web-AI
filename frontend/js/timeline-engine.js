@@ -141,9 +141,11 @@
         /**
          * Lấy danh sách thành viên kèm vai trò thực tế từ Supabase
          */
-        async fetchMembersWithRoles(client) {
+        async fetchMembersWithRoles(client, eventId) {
             if (!client) client = window.supabaseClient;
             this.membersLoadError = null;
+            this.rosterLoadWarning = null;
+            this.rosterApplied = false;
             if (!client) {
                 this.membersLoadError = new Error("Chưa kết nối Supabase");
                 return [];
@@ -196,7 +198,7 @@
                     if (r.role) roleMap.get(mid).push(r.role.toLowerCase());
                 });
 
-                return members.map(m => ({
+                const workspaceMembers = members.map(m => ({
                     id: String(m.member_id),
                     name: m.member_label || m.member_id,
                     roles: roleMap.get(String(m.member_id)) || [],
@@ -204,6 +206,43 @@
                         ? (openLoads.get(String(m.member_id)) || 0)
                         : (Number(m.n_tasks_assigned) || 0)
                 }));
+
+                // Đa sự kiện bước 5 (đặc tả 3.5): sự kiện có roster
+                // (event_members) thì ứng viên chỉ gồm thành viên của
+                // đúng sự kiện đó, chức năng lấy từ function_group
+                // (1 chức năng/sự kiện); tải vẫn đếm xuyên sự kiện từ
+                // task_assignments như trên. Sự kiện cũ không có dòng
+                // event_members nào giữ nguyên nguồn workspace (cầu nối
+                // mục 1 đặc tả). Lỗi đọc roster không chặn lập timeline:
+                // quay về nguồn workspace và ghi cảnh báo để dashboard
+                // báo cho Leader biết đang chia việc theo danh sách cũ.
+                if (!eventId) return workspaceMembers;
+                let rosterRes;
+                try {
+                    rosterRes = await client
+                        .from("event_members")
+                        .select("member_id, function_group")
+                        .eq("event_id", eventId);
+                } catch (rosterErr) {
+                    rosterRes = { data: null, error: rosterErr };
+                }
+                if (rosterRes.error) {
+                    console.warn("[TimelineEngine] Không đọc được roster sự kiện, dùng danh sách workspace:", rosterRes.error);
+                    this.rosterLoadWarning = "Không đọc được danh sách thành viên của sự kiện — đang chia việc theo danh sách workspace như trước.";
+                    return workspaceMembers;
+                }
+                const rosterRows = rosterRes.data || [];
+                if (!rosterRows.length) return workspaceMembers;
+                const functionByMember = new Map(
+                    rosterRows.map(r => [String(r.member_id), String(r.function_group || "").toLowerCase()])
+                );
+                this.rosterApplied = true;
+                // Chỉ giữ thành viên có trong workspaceMembers (đang hoạt
+                // động, cùng workspace): dòng roster trỏ tới người ngoài
+                // danh sách này sẽ bị RLS chặn khi lưu phân công.
+                return workspaceMembers
+                    .filter(m => functionByMember.has(m.id))
+                    .map(m => ({ ...m, roles: [functionByMember.get(m.id)] }));
             } catch (err) {
                 // KHÔNG dùng danh sách thành viên mẫu giả: ID MEM_01... không tồn
                 // tại trong bảng members nên lệnh chèn phân công sẽ lỗi khóa ngoại
@@ -706,7 +745,7 @@
             rawTasks = rawTasks || [];
 
             const client = window.supabaseClient;
-            const members = await this.fetchMembersWithRoles(client);
+            const members = await this.fetchMembersWithRoles(client, eventData.event_id || null);
 
             let planStart = eventData.plan_start ? parseVN(eventData.plan_start) : new Date();
             let eventStart = eventData.event_start ? parseVN(eventData.event_start) : new Date(Date.now() + 7 * 86400000);
@@ -934,7 +973,8 @@
                 // Tải thành viên lỗi thì không gán được ai: dashboard báo rõ cho
                 // user thay vì để bảng timeline hiện tên giả / trống không rõ lý do.
                 membersLoadFailed: Boolean(this.membersLoadError),
-                warnings: [...filterWarnings, ...addWarnings, ...onAirProblems, ...resource.warnings]
+                warnings: [...filterWarnings, ...addWarnings, ...onAirProblems, ...resource.warnings,
+                    ...(this.rosterLoadWarning ? [this.rosterLoadWarning] : [])]
             };
         }
 

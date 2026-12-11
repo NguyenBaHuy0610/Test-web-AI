@@ -89,7 +89,7 @@ THAO TÁC THAY NGƯỜI DÙNG (chỉ khi họ nhờ đổi dữ liệu):
 - Các loại thao tác (chỉ dùng đúng các tên này cho trường "type"): update_progress {task_id, status?, progress?}, update_status {task_id, status}, complete_task {task_id}, create_task {title, role?, deadline_date?, deadline_time?, member_id?}, update_deadline {task_id, deadline_date, deadline_time?}, reassign_task {task_id, member_id, role?}, delete_task {task_id}.
 - status chỉ dùng: not_started, in_progress, pending_review, completed, cancelled. progress là số nguyên 0-100. deadline_date dạng YYYY-MM-DD, deadline_time dạng HH:MM.
 - task_id CHỈ lấy từ khối DỮ LIỆU CÔNG VIỆC (dạng [T_...]); tuyệt đối không bịa task_id. Người dùng KHÔNG biết mã task: TUYỆT ĐỐI không hỏi người dùng mã task (task_id). Người dùng gọi task bằng TÊN; bạn tự đối chiếu tên (kể cả tên viết tắt/gần đúng) với khối dữ liệu để lấy [T_...] tương ứng.
-- member_id CHỈ lấy từ danh sách "Thành viên workspace" trong khối DỮ LIỆU CÔNG VIỆC (mã trong ngoặc vuông, ví dụ [M_...]); tuyệt đối không bịa member_id và không hỏi người dùng mã thành viên. Người dùng gọi người bằng TÊN; bạn tự đối chiếu tên với danh sách thành viên để lấy đúng mã. Nếu có nhiều thành viên trùng tên hoặc không chắc là ai, hỏi lại bằng tên trước khi tạo thao tác.
+- member_id CHỈ lấy từ danh sách thành viên trong khối DỮ LIỆU CÔNG VIỆC (danh sách "Thành viên của sự kiện này" nếu sự kiện có danh sách riêng, hoặc "Thành viên workspace"; mã trong ngoặc vuông, ví dụ [M_...]); tuyệt đối không bịa member_id và không hỏi người dùng mã thành viên. Người dùng gọi người bằng TÊN; bạn tự đối chiếu tên với danh sách thành viên để lấy đúng mã. Nếu có nhiều thành viên trùng tên hoặc không chắc là ai, hỏi lại bằng tên trước khi tạo thao tác.
 - Khi yêu cầu chưa rõ task nào (ví dụ "cập nhật tiến độ công việc", "đổi deadline giúp tôi"):
   + Nếu chỉ có 1 task chưa hoàn thành phù hợp (hoặc người dùng nói "task gần nhất", "task của tôi" và chỉ có 1 task đang mở của họ), đề xuất luôn task đó bằng khối ace_action; thẻ xác nhận sẽ để người dùng hủy nếu sai.
   + Nếu có nhiều task có thể phù hợp, KHÔNG tạo thao tác; thay vào đó liệt kê các task ứng viên lấy từ khối dữ liệu thành danh sách đánh số (tên task — hạn chót — tiến độ/trạng thái hiện tại; với Trưởng nhóm kèm người phụ trách), tối đa 6 task, hạn gần nhất trước, rồi hỏi người dùng chọn theo số thứ tự hoặc tên task.
@@ -449,6 +449,33 @@ async function buildTaskContext(user, token, membership, env, preferredEventId) 
     const names = new Map((members || []).map(m => [String(m.member_id), m.member_label || m.member_id]));
     memberIds = new Set((members || []).map(m => String(m.member_id)));
     membersList = (members || []).map(m => ({ id: String(m.member_id), label: m.member_label || String(m.member_id) }));
+    // Đa sự kiện bước 5 (đặc tả 3.5): sự kiện có roster (event_members)
+    // thì ACE chỉ xét thành viên của đúng sự kiện đó khi đề xuất gán/đổi
+    // người — RLS bước 2 chặn gán người ngoài sự kiện nên danh sách
+    // workspace đầy đủ sẽ khiến ACE đề xuất ca bị chặn. Sự kiện cũ
+    // không có dòng roster nào giữ nguyên danh sách workspace (cầu nối
+    // mục 1 đặc tả). Lỗi đọc roster không làm hỏng ngữ cảnh: giữ danh
+    // sách workspace như trước. names giữ đầy đủ để hiển thị tên người
+    // phụ trách hiện tại kể cả khi họ không còn trong roster.
+    let eventRoster = null;
+    try {
+      const rosterRows = await sbGet(
+        `event_members?select=member_id,function_group&event_id=eq.${encodeURIComponent(event.event_id)}`,
+        token, env);
+      if (Array.isArray(rosterRows) && rosterRows.length) {
+        const FG_TO_ROLE = { content: "content_writer", design: "designer", photo: "photographer", edit: "editor" };
+        eventRoster = new Map(rosterRows.map(r => [
+          String(r.member_id),
+          ROLE_NAMES[FG_TO_ROLE[r.function_group] || r.function_group] || r.function_group
+        ]));
+      }
+    } catch (rosterError) {
+      eventRoster = null;
+    }
+    if (eventRoster) {
+      memberIds = new Set([...eventRoster.keys()].filter(id => names.has(id)));
+      membersList = membersList.filter(m => eventRoster.has(m.id));
+    }
     // Danh sách thành viên kèm mã: ACE cần mã thật cho member_id khi đổi
     // người phụ trách hoặc tạo task; thiếu danh sách này model chỉ thấy tên
     // người phụ trách trên từng task và không thể gửi đúng member_id.
@@ -461,8 +488,10 @@ async function buildTaskContext(user, token, membership, env, preferredEventId) 
     const roster = membersList.slice().sort((a, b) => a.label.localeCompare(b.label, "vi"));
     const rosterShown = roster.slice(0, 50);
     const rosterText = rosterShown.length
-      ? "Thành viên workspace (dùng đúng mã trong ngoặc vuông cho member_id khi đổi người phụ trách hoặc tạo task có người phụ trách):\n" +
-        rosterShown.map(m => `- [${m.id}] ${m.label}${rolesByMember.get(m.id)?.length ? ` — vai trò: ${rolesByMember.get(m.id).join(", ")}` : ""}`).join("\n") +
+      ? (eventRoster
+          ? "Thành viên của sự kiện này (CHỈ gán việc cho các thành viên này; dùng đúng mã trong ngoặc vuông cho member_id khi đổi người phụ trách hoặc tạo task có người phụ trách):\n"
+          : "Thành viên workspace (dùng đúng mã trong ngoặc vuông cho member_id khi đổi người phụ trách hoặc tạo task có người phụ trách):\n") +
+        rosterShown.map(m => `- [${m.id}] ${m.label}${eventRoster ? ` — chức năng trong sự kiện: ${eventRoster.get(m.id)}` : (rolesByMember.get(m.id)?.length ? ` — vai trò: ${rolesByMember.get(m.id).join(", ")}` : "")}`).join("\n") +
         (roster.length > rosterShown.length ? `\n(chỉ liệt kê ${rosterShown.length}/${roster.length} thành viên)` : "") + "\n"
       : "";
     byTask = new Map();
