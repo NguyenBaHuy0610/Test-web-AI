@@ -126,6 +126,39 @@ function countOpenAssignments(rows) {
     return counts;
 }
 
+// Danh sách việc cho panel chi tiết thành viên: nối task_assignments với
+// tasks theo task_id. Trước đây loadMembers không hề nạp member.tasks nên
+// panel luôn hiện "Công việc đang thực hiện (0)" và số đã hoàn thành 0,
+// dù số việc được giao (đếm từ task_assignments) là số thật.
+// Việc đã hủy (is_cancelled) bị loại; việc coi là hoàn thành khi
+// assignment.is_done = true hoặc tasks.status = "completed".
+function buildMemberTaskLists(assignmentRows, taskRows) {
+    const taskById = new Map();
+    (taskRows || []).forEach(task => {
+        if (!task || task.task_id == null) return;
+        if (task.is_cancelled === true) return;
+        taskById.set(String(task.task_id), task);
+    });
+    const lists = new Map();
+    (assignmentRows || []).forEach(row => {
+        if (!row || row.member_id == null || row.task_id == null) return;
+        const task = taskById.get(String(row.task_id));
+        if (!task) return;
+        const id = String(row.member_id);
+        if (!lists.has(id)) lists.set(id, { tasks: [], completedTasks: 0 });
+        const entry = lists.get(id);
+        const completed = row.is_done === true || task.status === "completed";
+        if (completed) entry.completedTasks += 1;
+        entry.tasks.push({
+            title: task.task_title || "",
+            deadline: task.package_deadline_date ||
+                (task.package_deadline_at ? String(task.package_deadline_at).slice(0, 10) : ""),
+            status: completed ? "completed" : (task.status || "not_started")
+        });
+    });
+    return lists;
+}
+
 async function loadMemberProfiles() {
     const client = window.supabaseClient;
     const result = await client
@@ -158,7 +191,7 @@ async function loadMembers() {
         const user = sessionData.session?.user || null;
         currentUser = user;
 
-        const [membersResult, availabilityResult, accountRolesResult, assignmentsResult] = await Promise.all([
+        const [membersResult, availabilityResult, accountRolesResult, assignmentsResult, tasksResult] = await Promise.all([
             loadMemberProfiles(),
             window.supabaseClient
                 .from("member_availability")
@@ -174,7 +207,15 @@ async function loadMembers() {
             Promise.resolve()
                 .then(() => window.supabaseClient
                     .from("task_assignments")
-                    .select("member_id, is_done"))
+                    .select("member_id, task_id, is_done"))
+                .catch(error => ({ data: null, error })),
+            // Chi tiết việc cho panel thành viên (tiêu đề, hạn, trạng thái).
+            // Lỗi ở truy vấn này chỉ làm danh sách việc trống như trước,
+            // không chặn việc tải danh sách thành viên.
+            Promise.resolve()
+                .then(() => window.supabaseClient
+                    .from("tasks")
+                    .select("task_id, task_title, package_deadline_date, package_deadline_at, status, is_cancelled"))
                 .catch(error => ({ data: null, error }))
         ]);
 
@@ -202,6 +243,9 @@ async function loadMembers() {
         const openTaskCounts = assignmentsResult?.error
             ? null
             : countOpenAssignments(assignmentsResult?.data || []);
+        const memberTaskLists = (assignmentsResult?.error || tasksResult?.error)
+            ? new Map()
+            : buildMemberTaskLists(assignmentsResult?.data || [], tasksResult?.data || []);
         const accountRoleByMember = new Map(
             (accountRolesResult.data || []).map(row => [
                 String(row.member_id),
@@ -232,6 +276,8 @@ async function loadMembers() {
                 assignedTasks: openTaskCounts
                     ? (openTaskCounts.get(String(member.member_id)) || 0)
                     : (Number(member.n_tasks_assigned) || 0),
+                tasks: memberTaskLists.get(String(member.member_id))?.tasks || [],
+                completedTasks: memberTaskLists.get(String(member.member_id))?.completedTasks || 0,
                 member_roles: roles,
                 availability: availabilityByMember.get(String(member.member_id)) || []
             };
