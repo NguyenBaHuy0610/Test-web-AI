@@ -1898,6 +1898,14 @@ body:has(.chat-panel) .ace-chatbot-widget {
     display: none;
 }
 
+.attachment-privacy-note {
+    flex-basis: 100%;
+    margin: 2px 0 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-muted, #6b7280);
+}
+
 .attachment-chip {
     display: flex;
     align-items: center;

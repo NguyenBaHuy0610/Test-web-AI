@@ -1578,6 +1578,13 @@ function renderPendingAttachments() {
         chip.appendChild(removeBtn);
         tray.appendChild(chip);
     });
+    // Chính sách A (13/12/2026): cảnh báo không chặn thao tác khi đính kèm.
+    const privacyNote = document.createElement("p");
+    privacyNote.className = "attachment-privacy-note";
+    privacyNote.setAttribute("data-i18n", "planner.attachmentPrivacyNote");
+    privacyNote.textContent = tlT("planner.attachmentPrivacyNote",
+        "Lưu ý: ảnh/tài liệu đính kèm có thể được gửi qua Gemini gói miễn phí (Google có thể dùng nội dung để cải thiện sản phẩm, người kiểm duyệt có thể đọc). Text đi Groq trước, chỉ khi dự phòng mới qua Gemini. Tránh đính kèm nội dung nhạy cảm.");
+    tray.appendChild(privacyNote);
     initializeIcons();
 }
 

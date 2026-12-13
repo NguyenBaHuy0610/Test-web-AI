@@ -103,6 +103,13 @@ khối dữ liệu công việc của sự kiện. Điểm cần biết:
   gói miễn phí.** Vì vậy ACE và planner đều đi Groq trước, Gemini chỉ dự
   phòng và xem ảnh; thành viên vẫn nên tránh đính kèm tài liệu nhạy cảm
   khi dùng tính năng ảnh, hoặc cân nhắc bật billing.
+- **Chính sách A, quyết 2026-12-13:** chấp nhận fallback khi Groq lỗi và
+  đường ảnh đi qua Gemini gói miễn phí như ngoại lệ có chủ đích, thay vì
+  chặn tính năng. Bù lại, giao diện planner hiện cảnh báo ngắn mỗi khi
+  đính kèm ảnh/tài liệu (song ngữ vi/en, không chặn thao tác) để người
+  dùng tự quyết có gửi nội dung nhạy cảm hay không. ACE/planner text vẫn
+  Groq trước; chỉ dự phòng mới qua Gemini. Xét lại chính sách khi nâng gói
+  Gemini hoặc khi fallback thành thường xuyên (đo qua trace Langfuse).
 - **Groq**: mặc định không lưu dữ liệu suy luận; log độ tin cậy/chống lạm
   dụng có thể giữ tối đa 30 ngày; có tùy chọn Zero Data Retention trong
   Data Controls của console. Điều khoản dịch vụ cấm dùng input/output để
