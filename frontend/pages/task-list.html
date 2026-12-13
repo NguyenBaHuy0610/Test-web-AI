@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Danh sách công việc | AECPT</title>
     <link rel="icon" type="image/png" href="../assets/logo-pink-nobackground.png">
-    <script src="../js/i18n.js"></script>
+    <script src="../js/i18n.js?v=202612130001"></script>
     <script src="../js/theme.js"></script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,12 +14,13 @@
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Nunito:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
     <!-- CSS -->
-    <link rel="stylesheet" href="../styles/tokens.css?v=202612050001">
+    <link rel="stylesheet" href="../styles/tokens.css?v=202612130001">
     <link rel="stylesheet" href="../styles/sidebar.css?v=202612062202">
     <link rel="stylesheet" href="../styles/task-list.css?v=202612051607">
     <link rel="stylesheet" href="../styles/task-comments.css">
     <link rel="stylesheet" href="../styles/task-history.css">
-    <link rel="stylesheet" href="../styles/theme.css">
+    <link rel="stylesheet" href="../styles/theme.css?v=202612130001">
+    <link rel="stylesheet" href="../styles/event-scope.css?v=202612130001">
     <link rel="stylesheet" href="../styles/cute.css?v=202612052033">
     <link rel="stylesheet" href="../styles/app-feedback.css?v=202612051424">
 
@@ -128,6 +129,8 @@
             </div>
 
         </header>
+
+        <div id="taskListEventScope"></div>
 
 
         <!-- ==================================
@@ -580,7 +583,8 @@
 <script src="../js/event-colors.js"></script>
 <script src="../js/task-comments.js"></script>
 <script src="../js/task-history.js"></script>
-<script src="../js/task-list.js"></script>
+<script src="../js/event-scope.js?v=202612130001"></script>
+    <script src="../js/task-list.js"></script>
 
 <script>
     document.addEventListener("DOMContentLoaded", function () {

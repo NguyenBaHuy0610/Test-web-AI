@@ -2172,18 +2172,50 @@ function eventMemberRpcErrorMessage(error) {
     return text || "Không thực hiện được thao tác.";
 }
 
+let membersEventScopeBar = null;
+let membersEventScopeBound = false;
+
+function initMembersEventScope() {
+    if (!window.EventScope) return;
+    window.EventScope.setEvents(eventMembersState.events);
+    const container = document.getElementById("membersEventScope");
+    if (container && !membersEventScopeBar) {
+        membersEventScopeBar = window.EventScope.mount(container, {});
+    } else if (membersEventScopeBar) {
+        membersEventScopeBar.render({});
+    }
+    if (!membersEventScopeBound) {
+        membersEventScopeBound = true;
+        window.EventScope.onChange(({ selected }) => {
+            // Chon dung 1 su kien o thanh chung thi panel roster theo su kien do;
+            // chon nhieu/tat ca thi giu nguyen su kien dang quan ly.
+            if (selected.length !== 1) return;
+            const match = eventMembersState.events.find(e => String(e.event_id) === selected[0]);
+            if (!match || match.event_id === eventMembersState.selectedEventId) return;
+            eventMembersState.selectedEventId = match.event_id;
+            if (EMDOM.eventSelect) EMDOM.eventSelect.value = match.event_id;
+            loadEventMemberRows();
+        });
+    }
+}
+
 async function refreshEventMembersPanel() {
     if (!EMDOM.section || !window.supabaseClient) return;
     try {
         const { data: events, error } = await window.supabaseClient
             .from("events")
-            .select("event_id, event_label, status, first_on_air_date")
+            .select("event_id, event_label, status, is_completed, color, first_on_air_date, last_on_air_date")
             .order("first_on_air_date", { ascending: false, nullsFirst: false });
         if (error) throw error;
 
         eventMembersState.events = events || [];
+        initMembersEventScope();
         if (!eventMembersState.events.some(e => e.event_id === eventMembersState.selectedEventId)) {
-            eventMembersState.selectedEventId = eventMembersState.events[0]?.event_id || null;
+            const scoped = window.EventScope?.getSelected() || [];
+            eventMembersState.selectedEventId =
+                (scoped.length === 1 && eventMembersState.events.some(e => String(e.event_id) === scoped[0])
+                    ? eventMembersState.events.find(e => String(e.event_id) === scoped[0]).event_id
+                    : eventMembersState.events[0]?.event_id) || null;
         }
 
         if (EMDOM.eventSelect) {

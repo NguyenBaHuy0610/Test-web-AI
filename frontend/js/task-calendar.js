@@ -360,33 +360,59 @@
     }
 
     const EVENT_SELECTION_KEY = "mediatask_calendar_events_v1";
+    let eventScopeBar = null;
+    let eventScopeBound = false;
+
+    function syncSelectedFromScope() {
+        state.selectedEventIds = new Set(
+            state.events
+                .map(e => String(e.event_id))
+                .filter(id => window.EventScope.includes(id))
+        );
+    }
 
     function initEventSelection() {
-        const validIds = new Set(state.events.map(e => String(e.event_id)));
-        let stored = null;
-        try {
-            const raw = localStorage.getItem(EVENT_SELECTION_KEY);
-            if (raw) stored = JSON.parse(raw);
-        } catch { stored = null; }
-        if (Array.isArray(stored)) {
-            state.selectedEventIds = new Set(
-                stored.map(String).filter(id => validIds.has(id))
-            );
-        } else {
-            // Mặc định: tick mọi sự kiện chưa xong mà người dùng được thấy.
+        if (!window.EventScope) {
+            // Du phong khi thieu event-scope.js: mac dinh moi su kien chua xong.
             state.selectedEventIds = new Set(
                 state.events.filter(isEventUnfinished).map(e => String(e.event_id))
             );
+            return;
         }
-    }
-
-    function persistEventSelection() {
+        window.EventScope.setEvents(state.events);
         try {
-            localStorage.setItem(
-                EVENT_SELECTION_KEY,
-                JSON.stringify([...state.selectedEventIds])
-            );
-        } catch { /* bỏ qua nếu localStorage không khả dụng */ }
+            if (!localStorage.getItem("mediatask_selected_event_ids")) {
+                const raw = localStorage.getItem(EVENT_SELECTION_KEY);
+                if (raw) {
+                    // Chuyen lua chon cu cua lich sang khoa dung chung.
+                    const stored = JSON.parse(raw);
+                    if (Array.isArray(stored)) {
+                        const valid = stored.map(String).filter(id =>
+                            state.events.some(e => String(e.event_id) === id));
+                        window.EventScope.setSelected(
+                            valid.length >= state.events.length ? [] : valid
+                        );
+                    }
+                } else {
+                    // Mac dinh nhu truoc: chi cac su kien chua xong.
+                    const unfinished = state.events
+                        .filter(isEventUnfinished)
+                        .map(e => String(e.event_id));
+                    if (unfinished.length && unfinished.length < state.events.length) {
+                        window.EventScope.setSelected(unfinished);
+                    }
+                }
+            }
+        } catch { /* bo qua neu localStorage khong kha dung */ }
+        syncSelectedFromScope();
+        if (!eventScopeBound) {
+            eventScopeBound = true;
+            window.EventScope.onChange(() => {
+                syncSelectedFromScope();
+                renderEventFilter();
+                renderAll();
+            });
+        }
     }
 
     function renderEventFilter() {
@@ -395,33 +421,17 @@
                 ? `${state.selectedEventIds.size}/${state.events.length} sự kiện`
                 : "Chưa có sự kiện";
         }
-        if (!elements.eventFilter) return;
-        if (!state.events.length) {
-            elements.eventFilter.innerHTML = "";
-            return;
+        if (!elements.eventFilter || !window.EventScope) return;
+        const counts = {};
+        state.tasks.forEach(task => {
+            const id = String(task.event_id || "");
+            if (id) counts[id] = (counts[id] || 0) + 1;
+        });
+        if (!eventScopeBar) {
+            eventScopeBar = window.EventScope.mount(elements.eventFilter, { counts });
+        } else {
+            eventScopeBar.render({ counts });
         }
-        const items = state.events.map(event => {
-            const id = String(event.event_id);
-            const color = window.EventColors
-                ? window.EventColors.colorFor(event)
-                : "#3b82f6";
-            const status = String(event.status || "").toLowerCase();
-            const statusSuffix = status === "draft" ? " (Nháp)"
-                : status === "finished" || event.is_completed === true ? " (Đã xong)"
-                : "";
-            return `
-                <label class="calendar-event-option">
-                    <input type="checkbox" data-calendar-event="${escapeHTML(id)}"${state.selectedEventIds.has(id) ? " checked" : ""}>
-                    <span class="event-color-dot" style="background:${escapeHTML(color)}"></span>
-                    <span>${escapeHTML(event.event_label || id)}${statusSuffix}</span>
-                </label>`;
-        }).join("");
-        elements.eventFilter.innerHTML = `
-            <div class="calendar-event-filter-actions">
-                <button type="button" data-calendar-events-all>Tất cả</button>
-                <button type="button" data-calendar-events-none>Bỏ chọn</button>
-            </div>
-            <div class="calendar-event-options">${items}</div>`;
     }
 
     function renderCurrentEvent() {
@@ -1398,28 +1408,6 @@
         elements.periodFilter?.addEventListener("change", event => {
             state.period = event.target.value || "all";
             syncPeriodControls();
-            renderAll();
-        });
-        elements.eventFilter?.addEventListener("change", event => {
-            const checkbox = event.target.closest("[data-calendar-event]");
-            if (!checkbox) return;
-            const id = String(checkbox.dataset.calendarEvent);
-            if (checkbox.checked) state.selectedEventIds.add(id);
-            else state.selectedEventIds.delete(id);
-            persistEventSelection();
-            renderEventFilter();
-            renderAll();
-        });
-        elements.eventFilter?.addEventListener("click", event => {
-            if (event.target.closest("[data-calendar-events-all]")) {
-                state.selectedEventIds = new Set(state.events.map(e => String(e.event_id)));
-            } else if (event.target.closest("[data-calendar-events-none]")) {
-                state.selectedEventIds = new Set();
-            } else {
-                return;
-            }
-            persistEventSelection();
-            renderEventFilter();
             renderAll();
         });
         elements.dateFrom?.addEventListener("change", event => {

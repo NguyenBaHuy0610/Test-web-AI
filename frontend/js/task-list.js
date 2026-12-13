@@ -508,6 +508,7 @@
     ));
     state.events = eventsResult.data || [];
     state.eventsById = eventsById;
+    initEventScopeBar();
     const activeEventIds = new Set((eventsResult.data || [])
       .filter(event => event.is_completed !== true)
       .map(event => String(event.event_id)));
@@ -646,7 +647,38 @@
     return true;
   }
 
+  let eventScopeBar = null;
+  let eventScopeBound = false;
+
+  function initEventScopeBar() {
+    if (!window.EventScope) return;
+    window.EventScope.setEvents(state.events);
+    const counts = {};
+    state.tasks.forEach(task => {
+      const id = String(task.event_id || "");
+      if (id) counts[id] = (counts[id] || 0) + 1;
+    });
+    const container = document.getElementById("taskListEventScope");
+    if (container && !eventScopeBar) {
+      eventScopeBar = window.EventScope.mount(container, { counts });
+    } else if (eventScopeBar) {
+      eventScopeBar.render({ counts });
+    }
+    if (!eventScopeBound) {
+      eventScopeBound = true;
+      window.EventScope.onChange(() => applyFilters());
+    }
+  }
+
   function applyFilters() {
+    if (eventScopeBar) {
+      const counts = {};
+      state.tasks.forEach(task => {
+        const id = String(task.event_id || "");
+        if (id) counts[id] = (counts[id] || 0) + 1;
+      });
+      eventScopeBar.render({ counts });
+    }
     const query = dom.search?.value.trim().toLocaleLowerCase("vi") || "";
     const role = dom.groupFilter?.value || "";
 
@@ -659,6 +691,7 @@
       ].join(" ").toLocaleLowerCase("vi");
 
       return task.is_cancelled !== true &&
+        (!window.EventScope || window.EventScope.includes(task.event_id)) &&
         (!state.detailEventId || String(task.event_id) === String(state.detailEventId)) &&
         (!query || haystack.includes(query)) &&
         (!state.group || roles.some(r =>

@@ -272,6 +272,21 @@
     --info: var(--primary-dark);
     --info-bg: var(--palette-color-ffedf5);
 
+    /* Màu trạng thái công việc — dùng chung mọi trang:
+       chưa bắt đầu = xám, đang làm = xanh dương, chờ duyệt = vàng cam,
+       hoàn thành = xanh lá, trễ hạn = đỏ. */
+    --status-todo: #6f6378;
+    --status-todo-bg: #f3eff5;
+    --status-todo-border: #ddd5e3;
+    --status-doing: #2f63c4;
+    --status-doing-bg: #eaf1ff;
+    --status-doing-border: #bcd0f5;
+    --status-review: var(--warning);
+    --status-review-bg: var(--warning-bg);
+    --status-done: var(--success);
+    --status-done-bg: var(--success-bg);
+    --status-done-border: #b7ddca;
+
     --fs-xs: .75rem;
     --fs-sm: .8125rem;
     --fs-md: .9375rem;
@@ -331,6 +346,13 @@
     --danger-bg: var(--palette-color-4d2530);
     --info: var(--palette-color-a9b4f5);
     --info-bg: var(--palette-color-3a3050);
+    --status-todo: #cbbfd3;
+    --status-todo-bg: #352a3a;
+    --status-todo-border: #4f4256;
+    --status-doing: #93b4ff;
+    --status-doing-bg: #22304d;
+    --status-doing-border: #3a4f7a;
+    --status-done-border: #2f5a48;
 }
 
 @media (min-width: 841px) {
@@ -344,3 +366,125 @@
 @media (max-width: 600px) {
     :root { --sidebar-width: 64px; }
 }
+
+/* Chế độ tối: các màu trắng/nhạt cố định (dùng trực tiếp trong CSS từng trang)
+   được đổi sang tông tối để không còn ô trắng, chữ sáng trên nền sáng. */
+:root[data-theme="dark"] {
+    --palette-color-a7f3d0: #342636;
+    --palette-color-b7ddca: #4a3650;
+    --palette-color-b8e5c8: #4a3650;
+    --palette-color-cccccc: #4a3650;
+    --palette-color-dccdd8: #4a3650;
+    --palette-color-dcfce7: #2a1f2d;
+    --palette-color-dddddd: #4a3650;
+    --palette-color-e0cfdb: #4a3650;
+    --palette-color-e2d1dd: #4a3650;
+    --palette-color-e4e4e4: #342636;
+    --palette-color-e5e5e5: #342636;
+    --palette-color-e6d9e3: #4a3650;
+    --palette-color-e6f8f0: #2a1f2d;
+    --palette-color-e8c3d6: #4a3650;
+    --palette-color-e8f7f2: #2a1f2d;
+    --palette-color-ebe1e8: #342636;
+    --palette-color-ece1e9: #342636;
+    --palette-color-ecfdf5: #2a1f2d;
+    --palette-color-ede7eb: #342636;
+    --palette-color-edf9f3: #2a1f2d;
+    --palette-color-eee5ec: #342636;
+    --palette-color-efc9dc: #4a3650;
+    --palette-color-efe5ec: #342636;
+    --palette-color-f0d3d3: #4a3650;
+    --palette-color-f0d3e2: #4a3650;
+    --palette-color-f0e4c6: #342636;
+    --palette-color-f0eafa: #342636;
+    --palette-color-f1cf9a: #4a3650;
+    --palette-color-f1cfe0: #4a3650;
+    --palette-color-f1e9ef: #342636;
+    --palette-color-f2ecf0: #342636;
+    --palette-color-f3c0d8: #4a3650;
+    --palette-color-f3d28b: #4a3650;
+    --palette-color-f3e4be: #342636;
+    --palette-color-f4eff3: #342636;
+    --palette-color-f5dce8: #342636;
+    --palette-color-f5f0f4: #342636;
+    --palette-color-f6c9dd: #4a3650;
+    --palette-color-f6cbdd: #4a3650;
+    --palette-color-f6f1f5: #342636;
+    --palette-color-f6f1ff: #342636;
+    --palette-color-f6f2f5: #342636;
+    --palette-color-f7d3e2: #4a3650;
+    --palette-color-f7e3ee: #342636;
+    --palette-color-f7e8f0: #342636;
+    --palette-color-f7f3f6: #2a1f2d;
+    --palette-color-f7f7f7: #2a1f2d;
+    --palette-color-f8d4e3: #4a3650;
+    --palette-color-f8f3f6: #2a1f2d;
+    --palette-color-f8f4f7: #2a1f2d;
+    --palette-color-f9d5e6: #4a3650;
+    --palette-color-f9d7e5: #4a3650;
+    --palette-color-f9dbe8: #342636;
+    --palette-color-f9dce8: #342636;
+    --palette-color-fad7e6: #4a3650;
+    --palette-color-fae1ec: #342636;
+    --palette-color-fafafa: #2a1f2d;
+    --palette-color-fce8f1: #342636;
+    --palette-color-fceef4: #342636;
+    --palette-color-fcf0f6: #342636;
+    --palette-color-fcf8fb: #2a1f2d;
+    --palette-color-fcfafb: #2a1f2d;
+    --palette-color-fdd9e8: #342636;
+    --palette-color-fee2e2: #342636;
+    --palette-color-fef3f2: #2a1f2d;
+    --palette-color-fef7f9: #2a1f2d;
+    --palette-color-fef9fb: #2a1f2d;
+    --palette-color-ffc9e0: #4a3650;
+    --palette-color-ffd166: #4a3650;
+    --palette-color-ffd1e6: #4a3650;
+    --palette-color-ffd3d9: #4a3650;
+    --palette-color-ffd9e9: #342636;
+    --palette-color-ffdceb: #342636;
+    --palette-color-ffe0ed: #342636;
+    --palette-color-ffe0ee: #342636;
+    --palette-color-ffe1e5: #342636;
+    --palette-color-ffe1ee: #342636;
+    --palette-color-ffe2ee: #342636;
+    --palette-color-ffe3ef: #342636;
+    --palette-color-ffe9ec: #342636;
+    --palette-color-ffeaf3: #342636;
+    --palette-color-ffeaf8: #342636;
+    --palette-color-ffecef: #342636;
+    --palette-color-ffedf5: #342636;
+    --palette-color-fff0c2: #342636;
+    --palette-color-fff0ee: #342636;
+    --palette-color-fff0f2: #342636;
+    --palette-color-fff0f6: #2a1f2d;
+    --palette-color-fff1cc: #342636;
+    --palette-color-fff1f1: #2a1f2d;
+    --palette-color-fff1f7: #2a1f2d;
+    --palette-color-fff3dc: #2a1f2d;
+    --palette-color-fff3f8: #2a1f2d;
+    --palette-color-fff5df: #2a1f2d;
+    --palette-color-fff5f9: #2a1f2d;
+    --palette-color-fff6e7: #2a1f2d;
+    --palette-color-fff6f5: #2a1f2d;
+    --palette-color-fff6fa: #2a1f2d;
+    --palette-color-fff7fb: #2a1f2d;
+    --palette-color-fff8e9: #2a1f2d;
+    --palette-color-fff8f8: #2a1f2d;
+    --palette-color-fff8fb: #2a1f2d;
+    --palette-color-fff9fc: #2a1f2d;
+    --palette-color-fffaeb: #2a1f2d;
+    --palette-color-fffafc: #2a1f2d;
+    --palette-color-fffafd: #2a1f2d;
+    --palette-color-fffbf2: #2a1f2d;
+    --palette-color-fffbfd: #2a1f2d;
+    --palette-color-fffcf0: #2a1f2d;
+    --palette-color-fffefa: #2a1f2d;
+    --palette-color-fff: #2a1f2d;
+    --palette-color-ffffff: #2a1f2d;
+}
+
+/* Màu chữ trên nền màu chính (nút hồng): trắng ở chế độ sáng, tối ở chế độ tối
+   vì màu chính ở chế độ tối là hồng nhạt. */
+:root { --on-primary: #fff; }
+:root[data-theme="dark"] { --on-primary: #2a1f2d; }

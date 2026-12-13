@@ -528,3 +528,48 @@ html[data-theme="dark"] .event-details {
 html[data-theme="dark"] .month-day-cell.is-outside .month-day-number {
     color: var(--text-muted);
 }
+
+/* ---- Ô thống kê ở chế độ tối ----
+   [class*="-card"] ở trên vô tình tô nền cho cả phần tiêu đề bên trong
+   (stat-card-top, summary-card-header) → thành dải tối trên ô màu. */
+html[data-theme="dark"] .stat-card-top,
+html[data-theme="dark"] .summary-card-header {
+    background-color: transparent;
+}
+
+/* Ô "Trễ hạn": nền đỏ tối thay cho nền hồng sáng (chữ đỏ nhạt không đọc được). */
+html[data-theme="dark"] .task-stats .stat-card:nth-child(5),
+html[data-theme="dark"] .summary-grid .summary-card:nth-child(5) {
+    background: var(--danger-bg);
+    border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+}
+html[data-theme="dark"] .overdue-stat-card:hover,
+html[data-theme="dark"] .overdue-stat-card.is-active,
+html[data-theme="dark"] .overdue-summary-card:hover,
+html[data-theme="dark"] .overdue-summary-card.is-active {
+    background: color-mix(in srgb, var(--danger) 22%, var(--surface));
+    border-color: var(--danger);
+}
+
+/* ---- Sửa chữ tối / nút đang chọn ở chế độ tối ---- */
+html[data-theme="dark"] .status-tab.active:not(.overdue-status-tab) {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: var(--on-primary);
+}
+html[data-theme="dark"] .section-heading > span,
+html[data-theme="dark"] .event-modal-upload-copy strong {
+    color: var(--text-primary);
+}
+
+/* Stage 1: event group header in dark mode (task-list) */
+html[data-theme="dark"] .event-group-header td {
+    background: color-mix(in srgb, var(--event-color, #3b82f6) 22%, #2a1f2d);
+    color: #f5eef3;
+}
+html[data-theme="dark"] .event-group-meta { color: #cbb8c6; }
+html[data-theme="dark"] .event-group-detail-btn {
+    background: #342636;
+    color: #f5eef3;
+}
+html[data-theme="dark"] .event-group-empty td { color: #cbb8c6; }

@@ -7,11 +7,15 @@
         "Đang chuyển đến trang đăng nhập...": "Redirecting to sign in...",
         "Trang tiếp theo": "Next page",
         "Event": "Event",
-        "Cùng trợ lý AI bắt đầu công việc của ban Multimedia.": "Work with the AI assistant to get your Multimedia team started.",
+        "Cùng AI bắt đầu công việc.": "Start your work with AI.",
         "Chưa có sự kiện đang diễn ra": "No active event",
-        "Tạo sự kiện để cùng AI lên kế hoạch và phối hợp công việc.": "Create an event to plan and coordinate work with AI.",
+        "Tạo sự kiện để AI lên kế hoạch.": "Create an event for AI to plan.",
         "+ Tạo sự kiện": "+ Create event",
         "Sự kiện hiện tại": "Current event",
+        "Sự kiện đang chọn": "Selected event",
+        "Đã diễn ra": "Past event",
+        "Sắp diễn ra": "Upcoming",
+        "Đang chọn": "Selected",
         "Đang diễn ra": "In progress",
         "Mô tả sự kiện...": "Event description...",
         "0 công việc": "0 tasks",
@@ -23,11 +27,19 @@
         "! Mình là trợ lý AI của ban Multimedia. Hãy tạo sự kiện để bắt đầu lên kế hoạch, chia việc và theo dõi tiến độ đúng ngữ cảnh.": "! I’m the Multimedia team’s AI assistant. Create an event to start planning, assigning tasks, and tracking progress.",
         "Công việc hôm nay": "Today's tasks",
         "Xem các task cần hoàn thành.": "View tasks that need to be completed.",
+
+        "Xem các công việc cần hoàn thành.": "View tasks that need to be completed.",
         "Deadline sắp tới": "Upcoming deadlines",
+
+        "Hạn chót sắp tới": "Upcoming deadlines",
         "Kiểm tra những deadline gần nhất.": "Check the nearest deadlines.",
+
+        "Xem các công việc sắp đến hạn.": "See tasks that are due soon.",
         "Lập timeline sự kiện": "Plan event timeline",
-        "AI gợi ý & tính toán đường găng CPM.": "AI suggestions and CPM critical-path calculation.",
-        "AI hỗ trợ gợi ý. Bạn chủ động xem xét nội dung.": "AI suggestions are provided for assistance. Please review the content.",
+        "Lên lịch trình sự kiện": "Plan event timeline",
+        "Gợi ý & tính đường găng CPM.": "Suggestions & CPM critical path.",
+        "Gợi ý thứ tự và thời gian các việc.": "Suggested order and timing of tasks.",
+        "AI chỉ gợi ý, bạn quyết định.": "AI only suggests. You decide.",
         "Tạo sự kiện": "Create event",
         "Tên sự kiện": "Event name",
         "Mô tả sự kiện": "Event description",
@@ -43,11 +55,11 @@
         "Lịch sử sự kiện | AECPT": "Event history | AECPT",
         "Lịch sử sự kiện": "Event history",
         "Lịch sử": "History",
-        "Xem lại sự kiện và công việc từ dữ liệu ban Multimedia.": "Review events and tasks from the Multimedia team.",
+        "Xem lại sự kiện và công việc đã qua.": "Review past events and tasks.",
         "Lọc theo năm": "Filter by year",
         "Tất cả năm": "All years",
         "Đang tải sự kiện...": "Loading events...",
-        "Sắp xếp theo ngày kết thúc gần nhất": "Sorted by nearest end date",
+        "Kết thúc gần nhất": "Sorted by nearest end date",
         "Ngày bắt đầu": "Start date",
         "Ngày kết thúc": "End date",
         "Trạng thái": "Status",
@@ -66,11 +78,12 @@
         "Không tìm thấy sự kiện phù hợp với bộ lọc.": "No events match the current filters.",
         "Supabase hiện chưa có dữ liệu sự kiện.": "There is no event data in Supabase yet.",
 
+        "Chưa có dữ liệu sự kiện.": "There is no event data yet.",
         "Đăng nhập | AECPT": "Sign in | AECPT",
         "WORDSPACE FOR MULTIMEDIA": "WORKSPACE FOR MULTIMEDIA",
         "Quản lý công việc": "Manage work",
         "thông minh hơn": "smarter",
-        "Trợ lý ảo đồng hành cùng ban Multimedia trong việc tổ chức, theo dõi và hoàn thành công việc.": "An AI assistant that helps the Multimedia team organize, track, and complete work.",
+        "Trợ lý ảo giúp ban Multimedia tổ chức và theo dõi công việc.": "An AI assistant that helps the Multimedia team organize, track, and complete work.",
         "Kế hoạch sáng tạo": "Creative plan",
         "Lên ý tưởng nội dung": "Develop content ideas",
         "Nội dung • Đã hoàn thành": "Content • Completed",
@@ -82,7 +95,7 @@
         "Cùng nhau hoàn thành": "Achieve more together",
         "Chào mừng trở lại!": "Welcome back!",
         "CHÀO MỪNG TRỞ LẠI": "WELCOME BACK",
-        "Đăng nhập vào không gian làm việc của ban Multimedia": "Sign in to the Multimedia team workspace",
+        "Đăng nhập để tiếp tục": "Sign in to continue",
         "TẠO TÀI KHOẢN": "CREATE ACCOUNT",
         "Đăng ký tài khoản": "Create an account",
         "Tạo tài khoản để tham gia không gian làm việc của ban Multimedia.": "Create an account to join the Multimedia team workspace.",
@@ -104,43 +117,18 @@
         "Đăng ký": "Sign up",
         "Họ và tên": "Full name",
         "Tạo tài khoản": "Create account",
-        "Tạo tài khoản chưa tự cấp quyền truy cập workspace. Trưởng nhóm cần liên kết tài khoản với thành viên trong hệ thống.": "Creating an account does not grant workspace access. A team leader must link the account to a team member.",
+        "Tài khoản mới cần được trưởng nhóm liên kết để truy cập.": "New accounts must be linked by a team leader to gain access.",
         "Đã có tài khoản?": "Already have an account?",
-        "Đây là hệ thống nội bộ dành riêng cho thành viên ban Multimedia.": "This is an internal system for Multimedia team members only.",
+        "Hệ thống nội bộ ban Multimedia.": "Internal system for Multimedia team.",
         "Nhập email công việc": "Enter your work email",
         "Nhập mật khẩu": "Enter your password",
         "Nhập họ và tên": "Enter your full name",
-        "Tối thiểu 8 ký tự": "At least 8 characters",
+        "Tối thiểu 6 ký tự": "At least 6 characters",
         "KHÔI PHỤC TÀI KHOẢN": "ACCOUNT RECOVERY",
         "Đặt lại mật khẩu | AECPT": "Reset password | AECPT",
         "Đặt lại mật khẩu": "Reset password",
-        "Chọn mật khẩu mới cho tài khoản của bạn.": "Choose a new password for your account.",
         "Đặt mật khẩu mới.": "Choose a new password for your account.",
-        "Đang xác minh liên kết khôi phục...": "Verifying recovery link...",
         "Đang xác minh liên kết...": "Verifying recovery link...",
-        "Cùng AI bắt đầu công việc.": "Start your work with AI.",
-        "Tạo sự kiện để AI lên kế hoạch.": "Create an event for AI to plan.",
-        "Sự kiện đang chọn": "Selected event",
-        "Xem lại sự kiện và công việc đã qua.": "Review past events and tasks.",
-        "Kết thúc gần nhất": "Sorted by nearest end date",
-        "Đăng nhập để tiếp tục": "Sign in to continue",
-        "Tài khoản mới cần được trưởng nhóm liên kết để truy cập.": "New accounts must be linked by a team leader to gain access.",
-        "Hệ thống nội bộ ban Multimedia.": "Internal system for Multimedia team.",
-        "Tài khoản và bảo mật.": "Account & security.",
-        "Thông báo và nhắc hạn.": "Notifications & reminders.",
-        "Tùy chỉnh giao diện ứng dụng.": "Customize the app appearance.",
-        "Chọn ngôn ngữ hiển thị trong ứng dụng.": "Choose the display language for the app.",
-        "Ngôn ngữ hiển thị": "Display language",
-        "Thay đổi áp dụng ngay.": "Changes apply immediately.",
-        "Tên hiển thị trong hồ sơ.": "Your display name is saved in your Supabase Auth profile.",
-        "Cần đổi email? Liên hệ quản trị viên.": "Email is read-only. Contact an administrator if it needs to be changed.",
-        "Dùng cho lần đăng nhập sau.": "Use your new password the next time you sign in.",
-        "Đăng xuất khỏi thiết bị này.": "Sign this account out from the current device.",
-        "Mở toàn bộ menu": "Open full menu",
-        "Đóng menu": "Close menu",
-        "Mở sidebar": "Expand sidebar",
-        "Mở cài đặt tài khoản": "Open account settings",
-        "Tạo khung chat mới": "New chat",
         "Quay lại đăng nhập": "Back to sign in",
         "Liên kết không hợp lệ hoặc đã hết hạn. Hãy yêu cầu email khôi phục mới.": "This link is invalid or has expired. Request a new password recovery email.",
         "Đặt lại mật khẩu thành công. Bạn có thể quay lại đăng nhập.": "Password reset successfully. You can now return to sign in.",
@@ -157,9 +145,14 @@
         "Đã xảy ra lỗi. Vui lòng thử lại.": "An error occurred. Please try again.",
         "Vui lòng nhập email.": "Please enter your email.",
         "Email không đúng định dạng. Ví dụ: ten@congty.com.": "Invalid email format. For example: name@company.com.",
+        "Email chưa đúng dạng. Ví dụ: ten@gmail.com, ten@truong.edu.vn.": "Please check the email. For example: name@gmail.com, name@school.edu.",
+        "Hệ thống gửi email hiện chưa cho phép địa chỉ này. Vui lòng báo trưởng nhóm hoặc quản trị viên.": "The email service does not allow this address yet. Please contact your team leader or administrator.",
+        "Máy chủ không nhận email này. Hãy kiểm tra lại chính tả hoặc dùng email khác đang hoạt động.": "The server did not accept this email. Check the spelling or use another active email.",
         "Vui lòng nhập mật khẩu.": "Please enter your password.",
         "Nhập email hợp lệ để nhận liên kết đặt lại mật khẩu.": "Enter a valid email address to receive a password reset link.",
         "Không kết nối được Supabase. Vui lòng tải lại trang.": "Could not connect to Supabase. Please reload the page.",
+
+        "Không kết nối được máy chủ. Vui lòng tải lại trang.": "Could not connect to the server. Please reload the page.",
         "Đang gửi...": "Sending...",
         "Đang gửi email khôi phục...": "Sending recovery email...",
         "Đã tiếp nhận yêu cầu. Nếu email có tài khoản, bạn sẽ nhận được liên kết đặt lại mật khẩu; nếu chưa đăng ký, sẽ không có email được gửi. Vì lý do bảo mật, hệ thống không xác nhận email có tài khoản hay không.": "Your request has been received. If an account exists for this email, you will receive a password reset link. If it is not registered, no email will be sent. For security reasons, we cannot confirm whether an account exists for this email.",
@@ -177,24 +170,24 @@
         "Email": "Email",
         "Thao tác": "Actions",
         "Chưa có thành viên": "No members yet",
-        "Danh sách thành viên sẽ hiển thị tại đây khi có dữ liệu.": "The member list will appear here when data is available.",
+        "Chưa có thành viên.": "The member list will appear here when data is available.",
         "Chưa có dữ liệu": "No data available",
         "Ban Multimedia": "Multimedia team",
         "Chi tiết thành viên": "Member details",
         "Thêm thành viên mới vào không gian ban Multimedia": "Add a new member to the Multimedia team workspace",
         "Mật khẩu khởi tạo": "Temporary password",
-        "Mật khẩu phải có ít nhất 8 ký tự. Gửi cho thành viên qua kênh riêng.": "The password must be at least 8 characters. Share it with the member privately.",
+        "Tối thiểu 6 ký tự. Gửi riêng cho thành viên.": "At least 6 characters. Share it with the member privately.",
         "Chọn vai trò": "Select a role",
         "Trưởng nhóm": "Team leader",
         "Trưởng nhóm, Thành viên": "Team leader, Member",
         "Cập nhật thông tin thành viên": "Update member information",
-        "Cập nhật nhóm chức năng và thời gian rảnh của thành viên": "Update the member's functional groups and availability",
+        "Cập nhật nhóm và giờ rảnh": "Update the member's functional groups and availability",
         "Họ và tên *": "Full name *",
         "Vui lòng nhập họ và tên": "Please enter a full name",
-        "Chọn những nhóm chức năng mà thành viên tham gia": "Select the functional groups the member belongs to",
+        "Chọn nhóm tham gia": "Select the functional groups the member belongs to",
         "Chọn nhóm chức năng": "Select functional groups",
         "Thời gian rảnh": "Availability",
-        "Chọn ngày và khung giờ thành viên có thể làm việc (từ 06:00 đến 22:00)": "Select the days and hours the member is available (06:00–22:00)",
+        "Chọn ngày và giờ rảnh (06:00–22:00)": "Select the days and hours the member is available (06:00–22:00)",
         "Thứ 2": "Monday",
         "Thứ 3": "Tuesday",
         "Thứ 4": "Wednesday",
@@ -202,7 +195,7 @@
         "Thứ 6": "Friday",
         "Thứ 7": "Saturday",
         "Chủ nhật": "Sunday",
-        "Chọn một thứ ở trên để thiết lập khung giờ rảnh.": "Select a day above to set available hours.",
+        "Chọn một ngày ở trên để đặt giờ rảnh.": "Select a day above to set available hours.",
         "Lưu thời gian rảnh": "Save availability",
         "Lưu thành viên": "Save member",
         "Tìm kiếm thành viên...": "Search members...",
@@ -214,7 +207,7 @@
 
         "Công việc của tôi | AECPT": "My tasks | AECPT",
         "Công việc của tôi": "My tasks",
-        "Theo dõi công việc được giao và cập nhật trạng thái.": "Track assigned tasks and update their status.",
+        "Công việc được giao cho bạn.": "Tasks assigned to you.",
         "Công việc chưa hoàn thành của nhóm đến hạn trong hôm nay và 3 ngày tới.": "Incomplete team tasks due today or within the next 3 days.",
         "Đến hạn hôm nay": "Due today",
         "Đến hạn ngày mai": "Due tomorrow",
@@ -230,19 +223,20 @@
         "Nhóm": "Group",
         "Người giao": "Assigned by",
         "Deadline": "Deadline",
+
+        "Hạn chót": "Deadline",
         "Mức độ ưu tiên": "Priority",
         "Đang tải danh sách công việc...": "Loading task list...",
         "Đang tải dữ liệu...": "Loading data...",
         "Tiến độ của tôi": "My progress",
-        "Tiến độ sẽ được cập nhật khi có dữ liệu công việc.": "Progress will be updated when task data is available.",
+        "Chưa có dữ liệu tiến độ.": "Progress will be updated when task data is available.",
         "Chi tiết công việc": "Task details",
-        "Thông tin và trạng thái công việc được giao": "Assigned task information and status",
+        "Thông tin & trạng thái": "Info & status",
         "Bắt đầu công việc": "Start task",
         "Cập nhật trạng thái": "Update status",
         "Đánh dấu hoàn thành": "Mark as complete",
-        "Cập nhật trạng thái công việc được giao cho bạn.": "Update the status of a task assigned to you.",
+        "Cập nhật trạng thái.": "Update status.",
         "Công việc được giao": "Assigned task",
-        "Chỉ trạng thái được lưu trong dữ liệu hiện tại; ghi chú, tệp đính kèm và phần trăm tiến độ chưa có trong database.": "Only the status is currently stored; notes, attachments, and progress percentage are not available in the database.",
         "Lưu cập nhật": "Save changes",
         "Vai trò": "Role",
         "Tìm kiếm công việc...": "Search tasks...",
@@ -254,13 +248,21 @@
         "Không tìm thấy công việc phù hợp.": "No matching tasks found.",
         "Chọn ngày để xem lịch trong ngày hoặc chọn công việc để xem chi tiết.": "Select a date to view its schedule or choose a task to see its details.",
         "Chọn ngày bất kỳ để xem lịch trong ngày. Tháng này chưa có deadline.": "Select a date to view its schedule. There are no deadlines this month.",
+
+        "Chọn ngày bất kỳ để xem lịch trong ngày. Tháng này chưa có việc đến hạn.": "Select a date to view its schedule. There are no deadlines this month.",
         "Deadline được hiển thị theo ngày, không gán giờ nếu dữ liệu không có.": "Deadlines are shown by day; times are not assumed when they are not in the data.",
+        "Hạn chót hiển thị theo ngày; việc không ghi giờ thì chỉ hiện ngày.": "Deadlines are shown by day; tasks without a time show the date only.",
         "Không có deadline trong tuần này.": "No deadlines this week.",
+
+        "Không có việc đến hạn trong tuần này.": "No deadlines this week.",
         "Không có deadline nào trong ngày này.": "No deadlines on this day.",
+        "Không có việc đến hạn trong ngày này.": "No deadlines on this day.",
         "Không có deadline trong tháng này.": "No deadlines this month.",
+
+        "Không có việc đến hạn trong tháng này.": "No deadlines this month.",
         "Chọn ngày đã chọn": "Select date",
         "Ngày đã chọn": "Selected day",
-        "Mở công việc cá nhân để xem đầy đủ nội dung.": "Open My Tasks to view the full details.",
+        "Mở công việc để xem chi tiết.": "Open My Tasks to view the full details.",
         "Không có mô tả.": "No description.",
         "Chưa đủ dữ liệu": "Not enough data",
         "Chưa có vai trò": "No role assigned",
@@ -281,10 +283,14 @@
         "Không có phân công nào được cập nhật. Kiểm tra quyền truy cập.": "No assignments were updated. Check access permissions.",
         "Không thể tải dữ liệu": "Unable to load data",
         "Không thể tải dữ liệu từ Supabase.": "Unable to load data from Supabase.",
+
+        "Không tải được dữ liệu. Vui lòng thử lại.": "Unable to load data. Please try again.",
         "Liên kết không hợp lệ": "Invalid link",
         "Không kết nối được Supabase. Hãy tải lại trang.": "Could not connect to Supabase. Please reload the page.",
+
+        "Không kết nối được máy chủ. Hãy tải lại trang.": "Could not connect to the server. Please reload the page.",
         "Vui lòng nhập tên hiển thị.": "Please enter a display name.",
-        "Mật khẩu cần có ít nhất 8 ký tự.": "The password must be at least 8 characters.",
+        "Mật khẩu cần có ít nhất 6 ký tự.": "The password must be at least 6 characters.",
         "Hai mật khẩu chưa khớp.": "The passwords do not match.",
         "Đã cập nhật tên hiển thị.": "Display name updated.",
         "Đã cập nhật mật khẩu.": "Password updated.",
@@ -329,7 +335,10 @@
         "Tháng": "Month",
         "Tất cả trạng thái": "All statuses",
         "Deadline gần nhất": "Nearest deadline",
+
+        "Hạn chót gần nhất": "Nearest deadline",
         "Deadline xa nhất": "Farthest deadline",
+        "Hạn chót xa nhất": "Farthest deadline",
         "Ngày lên sóng mới nhất": "Latest on-air date",
         "Nhóm phụ trách": "Responsible group",
         "Thành viên phụ trách": "Assigned member",
@@ -338,10 +347,12 @@
         "Người thực hiện": "Assignee",
         "Ngày lên sóng": "On-air date",
         "Deadline gói": "Package deadline",
+
+        "Hạn nộp": "Due date",
         "Tình trạng đăng": "Publishing status",
-        "Bạn có thể xem công việc toàn ban và chỉ cập nhật trạng thái đối với công việc của mình.": "You can view all team tasks and update the status of tasks assigned to you.",
+        "Bạn chỉ cập nhật được công việc của mình.": "You can view all team tasks and update the status of tasks assigned to you.",
         "Xem chi tiết": "View details",
-        "Database hiện chỉ lưu trạng thái; phần trăm tiến độ, ghi chú và tệp đính kèm chưa được hỗ trợ.": "The database currently stores only task status; progress, notes, and attachments are not supported.",
+        "Hiện chỉ lưu trạng thái.": "The database currently stores only task status; progress, notes, and attachments are not supported.",
         "Bình luận": "Comments",
         "Chưa có bình luận nào.": "No comments yet.",
         "Đang tải bình luận...": "Loading comments...",
@@ -359,23 +370,38 @@
         "Hủy trả lời": "Cancel reply",
 
         "Lịch & Deadline | AECPT": "Calendar & Deadlines | AECPT",
+
+
+        "Lịch & Hạn chót | AECPT": "Calendar & Deadlines | AECPT",
         "Lịch & Deadline": "Calendar & Deadlines",
-        "Theo dõi lịch làm việc và những deadline sắp tới của bạn.": "Track your work schedule and upcoming deadlines.",
+        "Lịch & Hạn chót": "Calendar & Deadlines",
+        "Lịch và deadline sắp tới.": "Calendar & upcoming deadlines.",
+        "Lịch và hạn chót sắp tới.": "Calendar & upcoming deadlines.",
+        "Không có hạn chót sắp tới.": "No upcoming deadlines.",
+        "Chưa có công việc nào có hạn chót để hiển thị.": "No tasks with a deadline to show.",
         "Hôm nay": "Today",
         "Deadline hôm nay": "Due today",
+
+        "Hạn chót hôm nay": "Due today",
         "Trong 7 ngày tới": "Next 7 days",
         "Đã quá hạn": "Overdue",
+
+        "Trễ hạn": "Overdue",
         "Lịch tháng": "Month",
         "Lịch tuần": "Week",
         "Gantt Chart": "Gantt chart",
+
+        "Biểu đồ tiến độ": "Progress chart",
         "Chỉ công việc của tôi": "My tasks only",
-        "Theo dõi thời gian thực hiện và tiến độ công việc của bạn.": "Track task schedules and progress.",
+        "Thời gian và tiến độ công việc.": "Track task schedules and progress.",
         "Ngày": "Day",
         "Tuần": "Week",
         "Tháng": "Month",
         "Công việc": "Task",
-        "Deadline được hiển thị theo ngày.": "Deadlines are shown by day.",
-        "Các công việc cần chú ý.": "Tasks that need attention.",
+        "Deadline theo ngày.": "Deadlines are shown by day.",
+
+        "Hạn chót theo ngày.": "Deadlines are shown by day.",
+        "Cần chú ý.": "Tasks that need attention.",
         "Mô tả công việc": "Task description",
         "Mã công việc": "Task ID",
         "Sự kiện": "Event",
@@ -394,6 +420,8 @@
         "Thời gian trước": "Previous period",
         "Thời gian tiếp theo": "Next period",
         "Chọn tháng cho Gantt Chart": "Choose a month for the Gantt chart",
+
+        "Chọn tháng cho biểu đồ tiến độ": "Choose a month for the progress chart",
         "Đóng chi tiết": "Close details",
         "Deadline sắp tới": "Upcoming deadlines",
         "Tháng": "Month",
@@ -401,10 +429,13 @@
         "Cài đặt | AECPT": "Settings | AECPT",
         "Cài đặt": "Settings",
         "Bật hoặc tắt chế độ tối": "Turn dark mode on or off",
-        "Quản lý thông tin tài khoản và bảo mật của bạn.": "Manage your account information and security.",
+        "Tài khoản và bảo mật.": "Account & security.",
         "Cài đặt thông báo": "Notification settings",
-        "Tùy chỉnh thông báo và nhắc hạn cho tài khoản của bạn.": "Customize notifications and deadline reminders for your account.",
+        "Thông báo và nhắc hạn.": "Notifications & reminders.",
         "Chế độ tối": "Dark mode",
+        "Tùy chỉnh giao diện ứng dụng.": "Customize the app appearance.",
+        "Thông báo trong ứng dụng": "In-app notifications",
+        "Thông báo qua email": "Email notifications",
         "Đang tải thông báo...": "Loading notifications...",
         "Đóng thông báo": "Close notification",
         "Chưa có lịch sử chat": "No chat history",
@@ -412,6 +443,8 @@
         "Ẩn mật khẩu": "Hide password",
         "Đang đăng xuất…": "Signing out…",
         "Không thể tải công việc. Kiểm tra kết nối và quyền truy cập Supabase.": "Unable to load tasks. Check the Supabase connection and permissions.",
+
+        "Không tải được công việc. Vui lòng tải lại trang.": "Unable to load tasks. Please reload the page.",
         "Không thể tải sản phẩm. Vui lòng thử lại.": "Unable to load submissions. Please try again.",
         "URL không hợp lệ": "Invalid URL",
         "Không tìm thấy": "Not found",
@@ -423,32 +456,59 @@
         "Thông báo": "Notifications",
         "Công việc mới": "New tasks",
         "Khi bạn được giao công việc.": "When a task is assigned to you.",
+        "Thông báo khi được giao công việc": "Notify me when a task is assigned to me",
         "Bật": "On",
         "Nhắc deadline": "Deadline reminders",
-        "Nhận nhắc nhở trước khi công việc đến hạn.": "Get reminders before a task is due.",
+
+        "Nhắc hạn chót": "Deadline reminders",
+        "Nhắc trước khi đến hạn.": "Get reminders before a task is due.",
+        "Thông báo nhắc deadline": "Deadline reminder notifications",
+
+        "Thông báo nhắc hạn chót": "Deadline reminder notifications",
+        "Thông báo công việc quá hạn": "Overdue task notifications",
+        "Bình luận mới": "New comments",
+        "Thông báo khi có bình luận trong công việc của bạn.": "Notify me when a comment is added to one of my tasks.",
+        "Thông báo bình luận mới": "New comment notifications",
+        "Được nhắc tên": "Mentions",
+        "Thông báo khi bạn được nhắc tên trong bình luận.": "Notify me when I am mentioned in a comment.",
+        "Thông báo khi được nhắc tên": "Mention notifications",
+        "Nhắc deadline qua email": "Email deadline reminders",
+
+        "Nhắc hạn chót qua email": "Email deadline reminders",
+        "Nhận email nhắc các công việc sắp đến hạn.": "Receive email reminders for upcoming task deadlines.",
+        "Tổng kết công việc hằng ngày": "Daily task summary",
+        "Nhận email tổng hợp công việc mỗi ngày.": "Receive a daily summary of your tasks by email.",
+        "Chọn ngôn ngữ hiển thị trong ứng dụng.": "Choose the display language for the app.",
+        "Ngôn ngữ hiển thị": "Display language",
+        "Thay đổi áp dụng ngay.": "Changes apply immediately.",
         "Nhắc trước": "Remind me",
+        "Nhắc trước (giờ)": "Remind ahead (hours)",
         "1 giờ": "1 hour",
         "3 giờ": "3 hours",
         "6 giờ": "6 hours",
         "12 giờ": "12 hours",
         "24 giờ": "24 hours",
         "48 giờ": "48 hours",
+        "Nhắc các công việc đến hạn trong 24 giờ tới.": "Remind me about tasks due within the next 24 hours.",
         "Giờ nhận nhắc nhở": "Reminder time",
         "Giờ Việt Nam (GMT+7)": "Vietnam time (GMT+7)",
-        "Mỗi ngày lúc 08:00, nhắc công việc đến hạn trong 24 giờ tới.": "Every day at 08:00, remind me about tasks due within the next 24 hours.",
+        "08:00 hằng ngày: việc đến hạn trong 24 giờ.": "Every day at 08:00, remind me about tasks due within the next 24 hours.",
         "Công việc quá hạn": "Overdue tasks",
-        "Nhắc các công việc chưa hoàn thành đã trễ deadline.": "Remind me about incomplete tasks past their deadlines.",
+        "Nhắc việc đã trễ hạn.": "Remind me about incomplete tasks past their deadlines.",
         "Ngôn ngữ": "Language",
         "Tiếng Việt": "Vietnamese",
-        "Các tùy chọn này chỉ áp dụng cho tài khoản của bạn.": "These preferences apply only to your account.",
+        "Chỉ áp dụng cho tài khoản của bạn.": "These preferences apply only to your account.",
+        "Áp dụng cho thành viên đang liên kết với tài khoản của bạn.": "These preferences apply to the member linked to your account.",
+        "Tài khoản chưa được liên kết với thành viên trong workspace.": "Your account is not linked to a workspace member.",
+        "Nhập thời gian nhắc hợp lệ từ 1 đến 168 giờ.": "Enter a reminder lead time from 1 to 168 hours.",
         "Lưu thay đổi": "Save changes",
         "Thông tin tài khoản": "Account information",
-        "Tên hiển thị được lưu trong hồ sơ Supabase Auth của bạn.": "Your display name is saved in your Supabase Auth profile.",
+        "Tên hiển thị trong hồ sơ.": "Your display name is saved in your Supabase Auth profile.",
         "Tên hiển thị": "Display name",
         "Email đăng nhập": "Login email",
-        "Email hiện chỉ hiển thị; hãy liên hệ quản trị viên nếu cần đổi email.": "Email is read-only. Contact an administrator if it needs to be changed.",
+        "Cần đổi email? Liên hệ quản trị viên.": "Email is read-only. Contact an administrator if it needs to be changed.",
         "Đổi mật khẩu": "Change password",
-        "Dùng mật khẩu mới để đăng nhập trong những lần sau.": "Use your new password the next time you sign in.",
+        "Dùng cho lần đăng nhập sau.": "Use your new password the next time you sign in.",
         "Mật khẩu hiện tại": "Current password",
         "Nhập mật khẩu hiện tại": "Enter your current password",
         "Vui lòng nhập mật khẩu hiện tại.": "Please enter your current password.",
@@ -457,11 +517,11 @@
         "Nhập lại mật khẩu mới": "Confirm new password",
         "Cập nhật mật khẩu": "Update password",
         "Phiên đăng nhập": "Session",
-        "Đăng xuất tài khoản này khỏi thiết bị hiện tại.": "Sign this account out from the current device.",
+        "Đăng xuất khỏi thiết bị này.": "Sign this account out from the current device.",
         "Đăng xuất": "Sign out",
         "Hủy thay đổi": "Discard changes",
         "Nhập tên của bạn": "Enter your name",
-        "Ít nhất 8 ký tự": "At least 8 characters",
+        "Ít nhất 6 ký tự": "At least 6 characters",
         "Nhập lại mật khẩu": "Re-enter your password",
 
         "Workspace for Multimedia": "Workspace for Multimedia",
@@ -499,9 +559,40 @@
         "Đã hủy lời mời.": "Invitation cancelled.",
         "Đã tạo lời mời trong ứng dụng. Người nhận cần vào tài khoản để chấp nhận.": "Invitation created in the app. The recipient must sign in to accept it.",
         "Email này đã có lời mời đang chờ trong phòng.": "This email already has a pending invitation for this room.",
+        "Thêm công việc": "Add task",
+        "Sửa công việc": "Edit task",
+        "Sửa": "Edit",
+        "Lưu": "Save",
+        "Loại": "Type",
+        "Mô tả": "Description",
+        "Thông tin đăng bài": "Posting info",
+        "Lên trang chính": "On main page",
+        "Sản phẩm": "Products",
+        "Mã": "ID",
+        "Đăng bài": "Posting",
+        "Xóa công việc?": "Delete this task?",
+        "Không có.": "None.",
+        "Chưa phân công.": "Not assigned.",
+        "Cần hoàn thành trước": "Must finish first",
+        "Chưa có công việc nào.": "No tasks yet.",
+        "Chưa có công việc. Bấm “Thêm công việc” để bắt đầu.": "No tasks yet. Click “Add task” to start.",
+        "Không có công việc phù hợp.": "No matching tasks.",
+        "Đã thêm công việc": "Task added",
+        "Đã lưu thay đổi": "Changes saved",
+        "Đã xóa công việc": "Task deleted",
+        "Không có thay đổi nào.": "No changes.",
+        "Vui lòng nhập tên công việc.": "Please enter a task name.",
+        "Vui lòng chọn sự kiện.": "Please choose an event.",
+        "VD: Thiết kế banner khai mạc": "e.g. Design opening banner",
+        "Yêu cầu, ghi chú ngắn…": "Requirements, short notes…",
+        "Lên sóng mới nhất": "Latest on air",
+        "Sắp xếp": "Sort",
+        "Chỉ trưởng nhóm mới có quyền thực hiện thao tác này.": "Only a team leader can do this.",
+        "Chỉ trưởng nhóm mới thêm hoặc sửa được công việc.": "Only a team leader can add or edit tasks.",
+        "Chỉ trưởng nhóm mới cập nhật được trạng thái.": "Only a team leader can update status.",
         "Danh sách công việc": "Task list",
         "Danh sách công việc | AECPT": "Task list | AECPT",
-        "Theo dõi các công việc đang được triển khai trong ban Multimedia.": "Track tasks currently underway in the Multimedia team.",
+        "Công việc đang triển khai.": "Tasks in progress.",
         "Công việc nhóm sắp đến hạn": "Team tasks due soon",
         "Công việc chưa hoàn thành có deadline trong hôm nay và 3 ngày tới.": "Incomplete tasks due today or within the next 3 days.",
         "Chưa có công việc sắp đến hạn.": "No tasks are due soon.",
@@ -550,9 +641,10 @@
         "Không thể tải thông báo mới. Hãy thử lại.": "Unable to load new notifications. Please try again.",
         "Lịch sử trò chuyện": "Chat history",
         "ACE chưa kết nối AI nên tin nhắn chưa được gửi hoặc lưu.": "ACE is not connected to AI, so your message was not sent or saved.",
-        "ACE đã trả lời nhưng chưa lưu được lịch sử trò chuyện.": "ACE replied, but the chat history could not be saved.",
-        "ACE chưa trả lời được, hãy thử lại.": "ACE could not answer, please try again.",
-        "Các câu hỏi bạn gửi cho ACE sẽ hiện ở đây.": "Questions you send to ACE will appear here.",
+        "ACE chưa được kết nối dịch vụ trò chuyện.": "ACE is not connected to a chat service.",
+        "Không tải được dịch vụ trò chuyện của ACE.": "Unable to load ACE's chat service.",
+        "ACE đang gửi yêu cầu...": "ACE is sending your request...",
+        "Dịch vụ trò chuyện không trả về nội dung hợp lệ.": "The chat service returned an invalid response.",
         "Không tìm thấy công việc trong lịch sử sự kiện.": "Task not found in event history.",
         "Chưa phân loại": "Uncategorized",
         "Chưa có hạn chót": "No deadline",
@@ -583,12 +675,384 @@
         "Trung bình": "Medium",
         "Đang tải dữ liệu công việc...": "Loading task data...",
         "Không thể tải dữ liệu lịch sử:": "Unable to load event history:",
-        "Không thể tải tutorial:": "Unable to load the tutorial:"
+        "Rút gọn": "Collapse",
+        "Thêm thông tin và tài liệu.": "Add details and documents for the new event.",
+        "Ngày bắt đầu, nhập dd/mm/yyyy hoặc chọn trên lịch": "Start date, enter dd/mm/yyyy or choose from the calendar",
+        "Chọn ngày bắt đầu": "Choose a start date",
+        "Ngày kết thúc, nhập dd/mm/yyyy hoặc chọn trên lịch": "End date, enter dd/mm/yyyy or choose from the calendar",
+        "Chọn ngày kết thúc": "Choose an end date",
+        "Chưa chọn tệp": "No file selected",
+        "PDF, Word, TXT, MD · tối đa 20 MB": "PDF, Word, TXT, or MD · up to 20 MB",
+        "Nhóm 7Wonders": "7Wonders Team",
+        "Quản lý thành viên.": "Manage members.",
+        "Tạo tài khoản cho thành viên mới.": "Create an account for a member to sign in to your workspace.",
+        "Đây là xác nhận cuối cùng để xóa": "This is the final confirmation to remove",
+        "sau khi xóa. Tài khoản và lịch sử công việc vẫn được giữ lại.": "after removal. The account and task history will be retained.",
+        "Xóa thành viên": "Remove member",
+        "Xóa": "Delete",
+        "Không thể khôi phục": "This cannot be undone",
+        "Lọc công việc trễ hạn": "Filter overdue tasks",
+        "Công việc sắp đến hạn": "Tasks due soon",
+        "Công việc chưa hoàn thành có deadline trong": "Incomplete tasks due within",
+        "Công việc chưa hoàn thành đến hạn trong": "Incomplete tasks due within",
+        "ngày tới (tính cả hôm nay).": "days, including today.",
+        "Lọc công việc sắp đến hạn trong bao nhiêu ngày": "Filter tasks due within how many days",
+        "ngày tới": "days",
+        "Lọc lịch công việc": "Filter task calendar",
+        "7 ngày tới": "Next 7 days",
+        "30 ngày tới": "Next 30 days",
+        "90 ngày tới": "Next 90 days",
+        "Tùy chọn ngày": "Custom date range",
+        "Từ ngày": "From date",
+        "Đến ngày": "To date",
+        "Sự kiện đang diễn ra": "Current event",
+        "Điều hướng lịch": "Calendar navigation",
+        "Nhắc task đã chọn": "Remind about selected tasks",
+        "Tick chọn việc để nhắc": "Tick tasks to remind",
+        "Hỏi AI": "Ask AI",
+        "Chào bạn! Mình là": "Hi! I'm",
+        ", viết tắt của": ", short for",
+        ", giao diện trợ lý đồng hành cùng bạn khi sử dụng AECPT.": ", an assistant that helps you while using AECPT.",
+        "Hướng dẫn dùng Timeline & quản lý công việc": "How to use the timeline & manage tasks",
+        "Sự kiện đang quản lý": "Events you manage",
+        "Lọc sự kiện": "Filter events",
+        "việc xong": "tasks done",
+        "Thu gọn sidebar": "Collapse sidebar",
+        "Cài đặt tài khoản": "Account settings",
+        "Mở cài đặt tài khoản": "Open account settings",
+        "Mở ACE, AI Companion for Events": "Open ACE, AI Companion for Events",
+        "Chọn sự kiện cần xem": "Choose events to view",
+        "Trợ lý AI đang làm việc với sự kiện này": "The AI assistant is working on this event",
+        "Trợ lý AI đang dùng sự kiện này": "The AI assistant is using this event",
+        "Hỏi AI về sự kiện này": "Ask AI about this event",
+        "Tạo khung chat mới": "New chat",
+        "Lọc trong": "Filter within",
+        "Chọn tất cả": "Select all",
+        "Công việc theo sự kiện": "Tasks by event",
+        "Việc trễ hạn và sắp đến hạn trong": "Overdue and upcoming tasks in the next",
+        "ngày tới.": "days.",
+        "Ngày mai": "Tomorrow",
+        "Số ngày tới": "Days ahead",
+        "Việc sắp đến hạn": "Upcoming tasks",
+        "Khoảng thời gian": "Time range",
+        "Sự kiện hiển thị": "Visible events",
+        "Thành viên theo sự kiện": "Members by event",
+        "Sự kiện tham gia": "Events joined",
+        "Xem chi tiết, cập nhật hoặc xóa thành viên": "View details, update or remove the member",
+        "Xem chi tiết thành viên": "View member details",
+        "Sự kiện đã xong": "Completed events",
+        "Tỷ lệ hoàn thành": "Completion rate",
+        "không tính việc đã hủy": "excluding cancelled tasks",
+        "Người tham gia": "Participants",
+        "Mở tất cả": "Expand all",
+        "Mới kết thúc xếp trước": "Most recently ended first",
+        "Đang xem": "Viewing",
+        "Người phụ trách": "Assignee",
+        "Kết quả": "Results",
+        "Tìm sự kiện...": "Search events...",
+        "Tìm công việc...": "Search tasks...",
+        "Người dự phòng": "Backup",
+        "Chưa chọn thành viên dự phòng.": "No backup member selected.",
+        "Chưa có sản phẩm hoặc link nào được lưu cho công việc.": "No deliverables or links saved for this task yet.",
+        "Viết bình luận... Dùng @ để tag": "Write a comment... Use @ to tag",
+        "Chọn thành viên": "Select members",
+        "Thành viên dự phòng": "Backup members",
+        "Nhập hoặc chọn loại...": "Type or choose a type...",
+        "Hiện danh sách loại công việc": "Show task types",
+        "Tìm thành viên hoặc ban...": "Search members or teams...",
+        "Tìm thành viên theo tên hoặc ban": "Search members by name or team",
+        "Tìm hướng dẫn theo chủ đề hoặc tên bài viết.": "Search guides by topic or title.",
+        "Tải lại": "Reload",
+        "Chủ đề trợ giúp": "Help topics",
+        "Chưa có hướng dẫn. Hãy đồng bộ tài liệu từ Google Drive trước.": "No guides yet. Sync the documents from Google Drive first.",
+        "Chọn một bài hướng dẫn": "Choose a guide",
+        "Nội dung tài liệu sẽ hiển thị tại đây.": "The document content will appear here.",
+        "Tìm hướng dẫn…": "Search guides…",
+        "Danh mục hướng dẫn": "Guide categories",
+        "Ẩn chủ đề": "Hide topics",
+        "Chọn sự kiện": "Choose events",
+        "Đang xem tất cả": "Viewing all",
+        "Tìm sự kiện": "Search events",
+        "Công việc cần hoàn thành trước": "Tasks to finish first",
+        "Công việc này không phụ thuộc công việc nào khác.": "This task does not depend on any other task.",
+        "Người phụ trách và liên hệ": "Assignees and contacts",
+        "Sản phẩm của công việc": "Task deliverables",
+        "Vai trò được phân công": "Assigned roles",
+        "Link bài đã làm": "Link to finished work",
+        "Tên link (không bắt buộc)": "Link name (optional)",
+        "Địa chỉ link bài làm": "Work link URL",
+        "Ví dụ: Bản thiết kế hoàn chỉnh": "E.g. Final design",
+        "Trạng thái tài khoản": "Account status",
+        "Công việc đã hoàn thành": "Completed tasks",
+        "Công việc đang thực hiện": "Tasks in progress",
+        "Không có công việc đang thực hiện.": "No tasks in progress.",
+        "Cập nhật thông tin": "Update information",
+        "Thêm từng người": "Add one by one",
+        "Nhập từ Excel": "Import from Excel",
+        "Cách thêm thành viên": "How to add members",
+        "Ngày On-air": "On-air date",
+        "Chọn tệp": "Choose file",
+        "Ngày On-air, nhập dd/mm/yyyy hoặc chọn trên lịch": "On-air date, type dd/mm/yyyy or pick from the calendar",
+        "Chọn ngày On-air": "Pick on-air date",
+        "việc chưa xong": "open tasks",
+        "Xem các sự kiện phía trước": "Show earlier events",
+        "Xem thêm sự kiện": "Show more events",
+        "Đang hỏi": "In use",
+        "Hạn trong": "Due within",
+        "Việc": "Tasks",
+        "Lịch": "Calendar",
+        "Chi tiết": "Details",
+        "Xóa": "Remove",
+        "Xóa thành viên khỏi workspace": "Remove member from workspace",
+        "Gửi email và thông báo nhắc hạn cho người được giao": "Send a deadline email and notification to assignees",
+        "Đánh dấu ô vuông ở từng công việc bên dưới rồi bấm nút này để nhắc": "Tick the boxes on the tasks below, then press this button to remind",
+        "Trưởng nhóm cập nhật được mọi phân công.": "Team leaders update the status for all assignments on a task.",
+        "Trang riêng để kiểm tra Gemini độc lập với trợ lý trong ứng dụng.": "A standalone page for testing Gemini separately from the in-app assistant.",
+        "Yêu cầu được gửi trực tiếp từ trình duyệt tới Gemini.": "Requests are sent directly from your browser to Gemini.",
+        "Đang kiểm tra Gemini...": "Checking Gemini...",
+        "Cấu hình Gemini API key": "Gemini API key settings",
+        "Lưu key": "Save key",
+        "Key chỉ lưu trong tab hiện tại. Không đưa key vào mã nguồn hoặc chia sẻ trang test có key của bạn.": "The key is stored only in this tab. Do not put it in source code or share this test page with your key.",
+        "Phản hồi Gemini sẽ xuất hiện ở đây.": "Gemini's response will appear here.",
+        "Ví dụ: Chào ACE, hãy giới thiệu ngắn gọn về mình.": "Example: Hi ACE, briefly introduce yourself.",
+        "Trang này gọi Gemini trực tiếp từ trình duyệt; Supabase Edge Function không được sử dụng.": "This page calls Gemini directly from the browser; it does not use a Supabase Edge Function.",
+        "Nhập Gemini API key trước khi lưu.": "Enter a Gemini API key before saving.",
+        "Chưa có Gemini API key. Hãy mở trang kiểm thử Gemini để nhập key.": "No Gemini API key is set. Open the Gemini test page to enter one.",
+        "Gemini trả về phản hồi không hợp lệ.": "Gemini returned an invalid response.",
+        "Gemini trả về dữ liệu không hợp lệ.": "Gemini returned invalid data.",
+        "Gemini không trả về nội dung phản hồi.": "Gemini did not return a response.",
+        "Không tải được Gemini API client.": "Unable to load the Gemini API client.",
+        "Đã có key · Sẵn sàng kiểm thử": "API key set · Ready to test",
+        "Nhập Gemini API key để bắt đầu.": "Enter a Gemini API key to get started.",
+        "Đã lưu key trong tab hiện tại.": "Key saved in this tab.",
+        "Không thể lưu API key.": "Unable to save the API key.",
+        "Đã xóa key khỏi tab hiện tại.": "Key removed from this tab.",
+        "Không thể xóa API key.": "Unable to remove the API key.",
+        "Đang gửi yêu cầu đến Gemini...": "Sending request to Gemini...",
+        "Không thể tải thông tin người dùng:": "Unable to load user information:",
+        "Không thể tải lịch sử trò chuyện:": "Unable to load chat history:",
+        "Không thể mở cuộc trò chuyện:": "Unable to open the conversation:",
+        "Không thể tải vai trò sau khi đăng nhập:": "Unable to load the role after sign-in:",
+        "Đăng nhập thành công nhưng không thể xác định vai trò tài khoản. Vui lòng thử lại.": "Signed in, but the account role could not be determined. Please try again.",
+        "Không thể tải danh sách thành viên:": "Unable to load the member list:",
+        "Không thể tải danh sách thành viên.": "Unable to load the member list.",
+        "Không thể tải chi tiết thành viên:": "Unable to load member details:",
+        "Không thể tải lời mời workspace:": "Unable to load workspace invitations:",
+        "Không thể tải lời mời. Vui lòng kiểm tra quyền truy cập Supabase.": "Unable to load invitations. Check Supabase access permissions.",
+
+        "Không tải được lời mời. Vui lòng thử lại.": "Unable to load invitations. Please try again.",
+        "Không thể cập nhật lời mời workspace:": "Unable to update the workspace invitation:",
+        "Không thể cập nhật lời mời. Vui lòng kiểm tra quyền truy cập Supabase.": "Unable to update the invitation. Check Supabase access permissions.",
+
+        "Không cập nhật được lời mời. Vui lòng thử lại.": "Unable to update the invitation. Please try again.",
+        "Chưa có lịch rảnh.": "No availability set.",
+        "Mỗi ô tương ứng 1 giờ. Chọn liên tiếp để tạo thành một khoảng giờ rảnh.": "Each cell represents one hour. Select consecutive cells to create an available time slot.",
+        "Bạn chỉ có thể cập nhật thời gian rảnh của chính mình.": "You can only update your own availability.",
+        "Mỗi khung giờ cần có giờ kết thúc sau giờ bắt đầu.": "Each time slot must end after it starts.",
+        "Không tìm thấy thành viên cần xóa.": "Could not find the member to remove.",
+        "Chỉ trưởng nhóm mới có thể xóa thành viên khác khỏi workspace.": "Only team leaders can remove other members from the workspace.",
+        "Bạn không thể tự xóa mình khỏi workspace.": "You cannot remove yourself from the workspace.",
+        "Đang xóa…": "Removing…",
+        "Không thể xóa thành viên khỏi workspace:": "Unable to remove the member from the workspace:",
+        "Supabase client chưa hỗ trợ gọi Edge Function.": "The Supabase client does not support calling Edge Functions.",
+        "Edge Function không trả về thông tin liên kết thành viên hợp lệ.": "The Edge Function did not return valid member-link information.",
+        "Chỉ trưởng nhóm trong workspace mới có thể thêm thành viên.": "Only workspace team leaders can add members.",
+        "Vui lòng nhập họ tên, email hợp lệ, vai trò và mật khẩu từ 6 đến 128 ký tự.": "Enter a full name, a valid email, a role, and a password between 6 and 128 characters.",
+        "Bạn không thể gửi lời mời cho chính mình.": "You cannot invite yourself.",
+        "Đã tạo tài khoản và thêm vào workspace. Thành viên cần xác nhận email trước khi đăng nhập.": "Account created and added to the workspace. The member must confirm their email before signing in.",
+        "Đã tạo tài khoản và thêm thành viên vào workspace.": "Account created and member added to the workspace.",
+        "Không thể tạo tài khoản. Vui lòng thử lại.": "Unable to create the account. Please try again.",
+        "Bạn chỉ có thể cập nhật thông tin của chính mình.": "You can only update your own information.",
+        "Không có dữ liệu được cập nhật. Kiểm tra quyền cập nhật thành viên (RLS).": "No data was updated. Check the member update permissions (RLS).",
+        "Không có hồ sơ thành viên nào được cập nhật. Kiểm tra quyền RLS.": "No member profile was updated. Check the RLS permissions.",
+        "Không thể xóa vai trò menu đã lưu:": "Unable to remove the saved menu role:",
+        "Không thể làm mới thông báo:": "Unable to refresh notifications:",
+        "Một số thông báo vẫn chưa được đánh dấu. Kiểm tra quyền RLS.": "Some notifications could not be marked as read. Check the RLS permissions.",
+        "Không thể cập nhật trạng thái thông báo:": "Unable to update notification status:",
+        "Không thể lưu trạng thái đã đọc. Kiểm tra quyền UPDATE của RLS.": "Unable to save the read status. Check the RLS UPDATE permissions.",
+        "Thông báo chưa được đánh dấu đã đọc. Kiểm tra quyền RLS.": "The notification was not marked as read. Check the RLS permissions.",
+        "Không thể mở thông báo:": "Unable to open the notification:",
+        "Không tìm thấy kết nối Supabase.": "Supabase connection not found.",
+
+        "Không kết nối được máy chủ.": "Could not connect to the server.",
+        "Bạn vừa được giao công việc": "You have been assigned a task",
+        "Deadline sắp đến": "Deadline approaching",
+        "Tài khoản chưa được liên kết với thành viên.": "The account is not linked to a team member.",
+        "Không thể tải thông báo:": "Unable to load notifications:",
+        "Không xác định được tài khoản đang đăng nhập.": "Unable to identify the signed-in account.",
+        "Xóa cuộc trò chuyện": "Delete conversation",
+        "Cuộc trò chuyện": "Conversation",
+        "Không thể xóa cuộc trò chuyện:": "Unable to delete the conversation:",
+        "Hiện lịch sử trò chuyện": "Show chat history",
+        "Ẩn lịch sử trò chuyện": "Hide chat history",
+        "Bạn có chắc chắn muốn xóa toàn bộ lịch sử chat trên trang chủ không?": "Are you sure you want to delete all chat history on the home page?",
+        "Không thể xóa lịch sử chat trang chủ:": "Unable to delete home page chat history:",
+        "Đang dừng phản hồi...": "Stopping the response...",
+        "Không thể gửi tin nhắn đến ACE:": "Unable to send a message to ACE:",
+        "Dữ liệu lịch sử ACE không đúng định dạng.": "ACE history data has an invalid format.",
+        "Không thể tải lịch sử trò chuyện trên thiết bị này.": "Unable to load chat history on this device.",
+        "Không thể tải trạng thái widget ACE:": "Unable to load ACE widget state:",
+        "Không thể tải lịch sử ACE cũ:": "Unable to load older ACE history:",
+        "Không thể lưu lịch sử trò chuyện trên thiết bị này.": "Unable to save chat history on this device.",
+        "Không thể tải thông tin thành viên:": "Unable to load member information:",
+        "Không tìm thấy workspace được liên kết với tài khoản.": "No workspace linked to this account was found.",
+        "Không tìm thấy workspace của lời mời đã chấp nhận.": "Could not find the workspace for the accepted invitation.",
+        "Database chưa trả về workspace cá nhân vừa tạo.": "The database did not return the newly created personal workspace.",
+        "Không thể tải tutorial:": "Unable to load the tutorial:",
+        "Không thể tải dịch vụ trò chuyện ACE:": "Unable to load the ACE chat service:",
+        "Không thể tải workspace cá nhân:": "Unable to load the personal workspace:",
+        "Không thể khởi tạo sidebar:": "Unable to initialize the sidebar:",
+        "Vòng phụ thuộc:": "Dependency cycle:",
+        "Chưa có ứng viên phù hợp": "No suitable candidates found",
+        "Cần có ít nhất 1 công việc (task) để bắt đầu tạo timeline.": "At least one task is required to create a timeline.",
+
+        "Cần có ít nhất 1 công việc để bắt đầu lên lịch trình.": "At least one task is required to create a timeline.",
+        "Không tìm thấy kết nối Supabase. Vui lòng kiểm tra lại cấu hình.": "Supabase connection not found. Please check the configuration.",
+        "Vui lòng đăng nhập để lưu sự kiện.": "Please sign in to save the event.",
+        "Lập kế hoạch tự động bởi AI Assistant": "Automatically planned by the AI assistant",
+        "Tháng 1": "January",
+        "Tháng 2": "February",
+        "Tháng 3": "March",
+        "Tháng 4": "April",
+        "Tháng 5": "May",
+        "Tháng 6": "June",
+        "Tháng 7": "July",
+        "Tháng 8": "August",
+        "Tháng 9": "September",
+        "Tháng 10": "October",
+        "Tháng 11": "November",
+        "Tháng 12": "December",
+        "thành viên": "member",
+        "trưởng nhóm": "team leader",
+        "Lucide chưa được tải!": "Lucide has not loaded!",
+        "Nhập Google Gemini API Key để tùy chỉnh:\n": "Enter your Google Gemini API key to customize:\n",
+        "(Để trống sẽ dùng API Key mặc định)": "(Leave blank to use the default API key)",
+        "Chưa có deadline": "No deadline",
+        "Chưa có ngày on-air": "No on-air date",
+        "Đã hoàn thành / Đã đăng": "Completed / Published",
+        "Đã xong": "Done",
+        "Đang làm": "In progress",
+        "ACE provider cần có hàm sendMessage.": "The ACE provider must implement sendMessage.",
+        "Không thể lưu vai trò menu:": "Unable to save the menu role:",
+        "Đăng nhập thất bại:": "Sign-in failed:",
+        "Đăng ký thất bại:": "Sign-up failed:",
+        "Không thể gửi email đặt lại mật khẩu:": "Unable to send the password reset email:",
+        "Cần đăng nhập để tải lời mời workspace.": "Sign in to load workspace invitations.",
+        "Chưa khởi tạo chức năng tải workspace cá nhân.": "The personal workspace loader has not been initialized.",
+        "Lời mời không còn ở trạng thái chờ phản hồi.": "This invitation is no longer pending.",
+        "Lời mời đã được xử lý hoặc bạn không có quyền cập nhật.": "The invitation has already been processed, or you do not have permission to update it.",
+        "link bài làm": "submission link",
+        "Không thể cập nhật mật khẩu:": "Unable to update the password:",
+        "Chưa đọc": "Unread",
+        "Không thể đọc trạng thái popup thông báo:": "Unable to read the notification popup state:",
+        "Không thể lưu trạng thái popup thông báo:": "Unable to save the notification popup state:",
+        "Không thể đọc trạng thái lịch sử trò chuyện:": "Unable to read the chat history state:",
+        "Không thể lưu trạng thái lịch sử trò chuyện:": "Unable to save the chat history state:",
+        "Không thể xác định tài khoản để tải lịch sử trò chuyện.": "Unable to identify the account for loading chat history.",
+        "Không thể xác định tài khoản để lưu lịch sử trò chuyện.": "Unable to identify the account for saving chat history.",
+        "Không thể xác định tài khoản để tải lịch sử trò chuyện ACE.": "Unable to identify the account for loading ACE chat history.",
+        "Không thể xác định tài khoản để lưu lịch sử trò chuyện ACE.": "Unable to identify the account for saving ACE chat history.",
+        "Không thể xác định tài khoản để xóa lịch sử.": "Unable to identify the account for deleting history.",
+        "Không thể tải lịch sử trò chuyện từ Supabase:": "Unable to load chat history from Supabase:",
+        "Không thể xóa cuộc trò chuyện ACE:": "Unable to delete the ACE conversation:",
+        "Không thể lưu lịch sử trò chuyện ACE:": "Unable to save ACE chat history:",
+        "Không thể đồng bộ lịch sử trò chuyện ACE:": "Unable to sync ACE chat history:",
+        "Không thể tải lịch sử trò chuyện ACE:": "Unable to load ACE chat history:",
+        "Không thể cập nhật lịch sử ACE trên thiết bị:": "Unable to update ACE history on this device:",
+        "Không thể nhập lịch sử ACE vào trạng thái widget:": "Unable to import ACE history into the widget state:",
+        "Không thể đọc vai trò menu đã lưu:": "Unable to read the saved menu role:",
+        "Không thể tải giao diện đã lưu:": "Unable to load the saved appearance:",
+        "Không thể đọc giao diện đã lưu:": "Unable to read the saved appearance:",
+        "Không thể lưu giao diện:": "Unable to save the appearance:",
+        "Không thể lưu thời gian rảnh:": "Unable to save availability:",
+        "Không thể tạo tài khoản thành viên:": "Unable to create the member account:",
+        "Không thể cập nhật thành viên:": "Unable to update the member:",
+        "Không thể xác định cuộc trò chuyện cần xóa.": "Unable to identify the conversation to delete.",
+        "Bạn có chắc chắn muốn xóa toàn bộ lịch sử trò chuyện với ACE không?": "Are you sure you want to delete all ACE chat history?",
+        "Không thể xóa lịch sử trò chuyện ACE:": "Unable to delete ACE chat history:",
+        "Không thể xác định tài khoản để tải workspace.": "Unable to identify the account for loading the workspace.",
+        "Không thể tải dữ liệu của sự kiện đang diễn ra từ cơ sở dữ liệu.": "Unable to load the current event data from the database.",
+        "Chưa có API Key. Vui lòng kiểm tra lại cấu hình.": "No API key is configured. Please check the settings.",
+        "Không nhận được phản hồi từ AI.": "No response was received from the AI.",
+        "API Key không hợp lệ": "Invalid API key",
+        "Không thể kết nối đến Gemini Flash API. Tất cả model hiện đang bận.": "Unable to connect to the Gemini Flash API. All models are currently busy.",
+        "Không thể lưu bảng events (có thể do quyền RLS):": "Unable to save the events table (possibly due to RLS permissions):",
+        "Không thể lưu tasks vào Supabase:": "Unable to save tasks to Supabase:",
+        "Không thể lưu phân công vào Supabase:": "Unable to save assignments to Supabase:",
+        "Vòng phụ thuộc: ": "Dependency cycle: ",
+        "Cùng trợ lý AI bắt đầu công việc của ban Multimedia.": "Work with the AI assistant to get your Multimedia team started.",
+        "Tạo sự kiện để cùng AI lên kế hoạch và phối hợp công việc.": "Create an event to plan and coordinate work with AI.",
+        "AI gợi ý & tính toán đường găng CPM.": "AI suggestions and CPM critical-path calculation.",
+        "AI hỗ trợ gợi ý. Bạn chủ động xem xét nội dung.": "AI suggestions are provided for assistance. Please review the content.",
+        "Xem lại sự kiện và công việc từ dữ liệu ban Multimedia.": "Review events and tasks from the Multimedia team.",
+        "Sắp xếp theo ngày kết thúc gần nhất": "Sorted by nearest end date",
+        "Trợ lý ảo đồng hành cùng ban Multimedia trong việc tổ chức, theo dõi và hoàn thành công việc.": "An AI assistant that helps the Multimedia team organize, track, and complete work.",
+        "Đăng nhập vào không gian làm việc của ban Multimedia": "Sign in to the Multimedia team workspace",
+        "Tạo tài khoản chưa tự cấp quyền truy cập workspace. Trưởng nhóm cần liên kết tài khoản với thành viên trong hệ thống.": "Creating an account does not grant workspace access. A team leader must link the account to a team member.",
+        "Đây là hệ thống nội bộ dành riêng cho thành viên ban Multimedia.": "This is an internal system for Multimedia team members only.",
+        "Tối thiểu 8 ký tự": "At least 8 characters",
+        "Chọn mật khẩu mới cho tài khoản của bạn.": "Choose a new password for your account.",
+        "Đang xác minh liên kết khôi phục...": "Verifying recovery link...",
+        "Mở toàn bộ menu": "Open full menu",
+        "Đóng menu": "Close menu",
+        "Mở sidebar": "Expand sidebar",
+        "Danh sách thành viên sẽ hiển thị tại đây khi có dữ liệu.": "The member list will appear here when data is available.",
+        "Mật khẩu phải có ít nhất 8 ký tự. Gửi cho thành viên qua kênh riêng.": "The password must be at least 8 characters. Share it with the member privately.",
+        "Cập nhật nhóm chức năng và thời gian rảnh của thành viên": "Update the member's functional groups and availability",
+        "Chọn những nhóm chức năng mà thành viên tham gia": "Select the functional groups the member belongs to",
+        "Chọn ngày và khung giờ thành viên có thể làm việc (từ 06:00 đến 22:00)": "Select the days and hours the member is available (06:00–22:00)",
+        "Chọn một thứ ở trên để thiết lập khung giờ rảnh.": "Select a day above to set available hours.",
+        "Theo dõi công việc được giao và cập nhật trạng thái.": "Track assigned tasks and update their status.",
+        "Tiến độ sẽ được cập nhật khi có dữ liệu công việc.": "Progress will be updated when task data is available.",
+        "Thông tin và trạng thái công việc được giao": "Assigned task information and status",
+        "Cập nhật trạng thái công việc được giao cho bạn.": "Update the status of a task assigned to you.",
+        "Chỉ trạng thái được lưu trong dữ liệu hiện tại; ghi chú, tệp đính kèm và phần trăm tiến độ chưa có trong database.": "Only the status is currently stored; notes, attachments, and progress percentage are not available in the database.",
+        "Mở công việc cá nhân để xem đầy đủ nội dung.": "Open My Tasks to view the full details.",
+        "Mật khẩu cần có ít nhất 8 ký tự.": "The password must be at least 8 characters.",
+        "Bạn có thể xem công việc toàn ban và chỉ cập nhật trạng thái đối với công việc của mình.": "You can view all team tasks and update the status of tasks assigned to you.",
+        "Database hiện chỉ lưu trạng thái; phần trăm tiến độ, ghi chú và tệp đính kèm chưa được hỗ trợ.": "The database currently stores only task status; progress, notes, and attachments are not supported.",
+        "Theo dõi lịch làm việc và những deadline sắp tới của bạn.": "Track your work schedule and upcoming deadlines.",
+        "Theo dõi thời gian thực hiện và tiến độ công việc của bạn.": "Track task schedules and progress.",
+        "Deadline được hiển thị theo ngày.": "Deadlines are shown by day.",
+        "Các công việc cần chú ý.": "Tasks that need attention.",
+        "Quản lý thông tin tài khoản và bảo mật của bạn.": "Manage your account information and security.",
+        "Tùy chỉnh thông báo và nhắc hạn cho tài khoản của bạn.": "Customize notifications and deadline reminders for your account.",
+        "Nhận nhắc nhở trước khi công việc đến hạn.": "Get reminders before a task is due.",
+        "Mỗi ngày lúc 08:00, nhắc công việc đến hạn trong 24 giờ tới.": "Every day at 08:00, remind me about tasks due within the next 24 hours.",
+        "Nhắc các công việc chưa hoàn thành đã trễ deadline.": "Remind me about incomplete tasks past their deadlines.",
+        "Các tùy chọn này chỉ áp dụng cho tài khoản của bạn.": "These preferences apply only to your account.",
+        "Tên hiển thị được lưu trong hồ sơ Supabase Auth của bạn.": "Your display name is saved in your Supabase Auth profile.",
+        "Email hiện chỉ hiển thị; hãy liên hệ quản trị viên nếu cần đổi email.": "Email is read-only. Contact an administrator if it needs to be changed.",
+        "Dùng mật khẩu mới để đăng nhập trong những lần sau.": "Use your new password the next time you sign in.",
+        "Đăng xuất tài khoản này khỏi thiết bị hiện tại.": "Sign this account out from the current device.",
+        "Ít nhất 8 ký tự": "At least 8 characters",
+        "Theo dõi các công việc đang được triển khai trong ban Multimedia.": "Track tasks currently underway in the Multimedia team.",
+        "ACE đã trả lời nhưng chưa lưu được lịch sử trò chuyện.": "ACE replied, but the chat history could not be saved.",
+        "ACE chưa trả lời được, hãy thử lại.": "ACE could not answer, please try again.",
+        "Các câu hỏi bạn gửi cho ACE sẽ hiện ở đây.": "Questions you send to ACE will appear here.",
+        "Chưa rõ trang đăng": "Unknown posting page",
+        "Vai trò sự kiện": "Event role",
+        "Họ và tên (chỉ cần khi tạo tài khoản mới)": "Full name (only needed for a new account)",
+        "Thêm vào sự kiện": "Add to event",
+        "Import từ Excel": "Import from Excel",
+        "Tải file mẫu": "Download template",
+        "Tất cả thời gian": "All time",
+        "Đang chạy": "Running",
+        "Luật mới đang áp dụng cho sự kiện này: chỉ thành viên trong danh sách mới thấy sự kiện, lịch và việc của nó.": "New rule for this event: only listed members can see the event, its calendar and its tasks."
+    };
+
+    const keyedTranslations = {
+        "tasks.filters.button": { vi: "Bộ lọc", en: "Filters" },
+        "tasks.filters.responsibleGroup": { vi: "Nhóm phụ trách", en: "Responsible group" },
+        "tasks.filters.allGroups": { vi: "Tất cả nhóm", en: "All groups" }
     };
 
     const textSources = new WeakMap();
     const attributeSources = new WeakMap();
+    const textRenderedValues = new WeakMap();
+    const attributeRenderedValues = new WeakMap();
     let language = localStorage.getItem(STORAGE_KEY) === "en" ? "en" : "vi";
+    let mutationObserver = null;
 
     function normalize(value) {
         return value.replace(/\s+/g, " ").trim();
@@ -599,8 +1063,73 @@
         if (language === "vi") return value;
         if (translations[key]) return translations[key];
 
+        // Câu có số / tên đi kèm (thêm khi rà soát giao diện tiếng Anh).
+        const n1 = n => (Number(n) === 1 ? "" : "s");
+        let early = key.match(/^(.+?) \((\d+)\)$/);
+        if (early && translations[early[1]]) return `${translations[early[1]]} (${early[2]})`;
+        early = key.match(/^(\d+) trễ hạn$/);
+        if (early) return `${early[1]} overdue`;
+        early = key.match(/^(\d+) sắp đến hạn$/);
+        if (early) return `${early[1]} due soon`;
+        early = key.match(/^(\d+)\/(\d+) công việc đã xong \((\d+)%\)$/);
+        if (early) return `${early[1]}/${early[2]} tasks done (${early[3]}%)`;
+        early = key.match(/^(\d+)\/(\d+) công việc đã hoàn thành$/);
+        if (early) return `${early[1]}/${early[2]} tasks completed`;
+        early = key.match(/^Hạn trong (\d+) ngày tới$/);
+        if (early) return `Due within the next ${early[1]} day${n1(early[1])}`;
+        early = key.match(/^Không có việc nào đến hạn trong (\d+) ngày tới\.$/);
+        if (early) return `No tasks due in the next ${early[1]} day${n1(early[1])}.`;
+        early = key.match(/^Danh sách công việc của (.+)$/);
+        if (early) return `Task list for ${early[1]}`;
+        early = key.match(/^Lịch của (.+)$/);
+        if (early) return `Calendar for ${early[1]}`;
+        early = key.match(/^Hỏi AI về (.+)$/);
+        if (early) return `Ask AI about ${early[1]}`;
+        early = key.match(/^Đoạn chat này thuộc sự kiện: (.+) — bấm để xem\/ẩn thông tin$/);
+        if (early) return `This chat belongs to event: ${early[1]} — click to show/hide details`;
+        early = key.match(/^(.+) · (\d+)\/(\d+) hoàn thành$/);
+        if (early) return `${early[1]} · ${early[2]}/${early[3]} done`;
+        early = key.match(/^Trễ (\d+) ngày$/);
+        if (early) return `${early[1]} day${n1(early[1])} late`;
+        early = key.match(/^Xem toàn bộ (\d+) công việc$/);
+        if (early) return `View all ${early[1]} tasks`;
+        early = key.match(/^Tiến độ (.+)$/);
+        if (early) return `Progress: ${early[1]}`;
+        early = key.match(/^(\d+) đã hoàn thành$/);
+        if (early) return `${early[1]} completed`;
+        early = key.match(/^(\d+) sản phẩm lưu lại$/);
+        if (early) return `${early[1]} saved deliverable${n1(early[1])}`;
+        early = key.match(/^(\d+) người$/);
+        if (early) return `${early[1]} ${Number(early[1]) === 1 ? "person" : "people"}`;
+        early = key.match(/^\/(\d+) công việc$/);
+        if (early) return `/${early[1]} tasks`;
+        early = key.match(/^(\d+) đã chọn$/);
+        if (early) return `${early[1]} selected`;
+        early = key.match(/^Tất cả (\d+) sự kiện$/);
+        if (early) return `All ${early[1]} events`;
+        early = key.match(/^Tìm trong (\d+) sự kiện\.\.\.$/);
+        if (early) return `Search ${early[1]} events...`;
+        early = key.match(/^(.*)\s*Giữ Ctrl khi bấm để chọn nhiều sự kiện$/);
+        if (early) return `${early[1].trim()} · Hold Ctrl and click to select several events`.replace(/^ · /, "");
+
+        let dyn = key.match(/^(\d+) việc gần hạn · tổng (\d+) việc$/);
+        if (dyn) return `${dyn[1]} due soon · ${dyn[2]} total`;
+        dyn = key.match(/^Đang xem (\d+)\/(\d+) sự kiện$/);
+        if (dyn) return `Viewing ${dyn[1]}/${dyn[2]} events`;
+        dyn = key.match(/^(\d+)\/(\d+) sự kiện$/);
+        if (dyn) return `${dyn[1]}/${dyn[2]} events`;
+        dyn = key.match(/^(\d+) thành viên trong sự kiện$/);
+        if (dyn) return `${dyn[1]} members in event`;
         let match = key.match(/^(\d+) sự kiện$/);
         if (match) return `${match[1]} events`;
+        match = key.match(/^Số bên phải = số (.+)$/);
+        if (match) return `Number on the right = ${match[1] === "công việc" ? "tasks" : (translations[match[1]] || match[1])}`;
+        match = key.match(/^(\d+) (công việc|việc chưa xong)$/);
+        if (match) return `${match[1]} ${match[2] === "công việc" ? "tasks" : "open tasks"}`;
+        match = key.match(/^Nhắc (\d+) công việc$/);
+        if (match) return `Remind ${match[1]} task${match[1] === "1" ? "" : "s"}`;
+        match = key.match(/^(\d+) ngày$/);
+        if (match) return `${match[1]} days`;
         match = key.match(/^(\d+) công việc$/);
         if (match) return `${match[1]} ${Number(match[1]) === 1 ? "task" : "tasks"}`;
         match = key.match(/^Bạn có (\d+) thông báo chưa đọc$/);
@@ -609,9 +1138,9 @@
         if (match) return `${match[1]} ${Number(match[1]) === 1 ? "day left" : "days left"}`;
         match = key.match(/^\+(\d+) công việc$/);
         if (match) return `+${match[1]} ${Number(match[1]) === 1 ? "task" : "tasks"}`;
-        match = key.match(/^(\d+) deadline trong (tháng|tuần|ngày)$/);
+        match = key.match(/^(\d+) (?:deadline|hạn chót) trong (tháng|tuần|ngày)$/);
         if (match) return `${match[1]} ${Number(match[1]) === 1 ? "deadline" : "deadlines"} this ${match[2] === "tháng" ? "month" : match[2] === "tuần" ? "week" : "day"}`;
-        match = key.match(/^(\d+) deadline trong ngày đã chọn$/);
+        match = key.match(/^(\d+) (?:deadline|hạn chót) trong ngày đã chọn$/);
         if (match) return `${match[1]} ${Number(match[1]) === 1 ? "deadline" : "deadlines"} on the selected day`;
         match = key.match(/^Năm (\d+)$/);
         if (match) return match[1];
@@ -687,8 +1216,6 @@
         if (match) return `${match[1]}h slack`;
         match = key.match(/^\(Dự phòng:\s*(.+)\)$/);
         if (match) return `(Backup: ${match[1]})`;
-        match = key.match(/^(\d+) deadline trong (.+) · Hiển thị ngày bắt đầu và tiến độ từ database$/);
-        if (match) return `${match[1]} deadlines in ${match[2]} · showing start dates and progress from the database`;
         match = key.match(/^Trạng thái:\s*(.+)$/);
         if (match) return `Status: ${translations[match[1]] || match[1]}`;
         match = key.match(/^Mức độ:\s*(.+)$/);
@@ -729,6 +1256,10 @@
         if (match) return `Unable to load event history: ${match[1]}`;
         match = key.match(/^Không thể tải file (tutorial_member|tutorial_leader): HTTP (\d+)$/);
         if (match) return `Unable to load ${match[1]} tutorial file: HTTP ${match[2]}`;
+        match = key.match(/^(.+?:)\s*(.+)$/);
+        if (match && translations[match[1]]) {
+            return `${translations[match[1]]} ${match[2]}`;
+        }
         match = key.match(/^Không thể tạo sự kiện:\s*(.*)$/);
         if (match) return `Unable to create event: ${match[1]}`;
         match = key.match(/^Không thể hoàn tất sự kiện:\s*(.*)$/);
@@ -741,11 +1272,47 @@
         if (match) return `Delete link "${match[1]}"?`;
         match = key.match(/^Mỗi ngày lúc (.+), nhắc công việc đến hạn trong (.+)\.$/);
         if (match) return `Every day at ${match[1]}, remind me about tasks due within the next ${match[2]}.`;
+        // "Chọn <tên>" (ô tick, ô ngày trên lịch…)
+        match = key.match(/^Chọn (.+)$/);
+        if (match) return `Select ${translations[match[1]] || match[1]}`;
         return value;
     }
 
+    function translateKey(key, fallback = key) {
+        const entry = keyedTranslations[key];
+        return entry?.[language] || entry?.vi || fallback;
+    }
+
+    function translateKeyedElement(element) {
+        const key = element.getAttribute("data-i18n");
+        if (!key || !keyedTranslations[key]) return;
+
+        const translated = translateKey(key);
+        const attribute = element.getAttribute("data-i18n-attr");
+        if (attribute) {
+            if (["placeholder", "title", "aria-label", "alt"].includes(attribute) &&
+                element.getAttribute(attribute) !== translated) {
+                element.setAttribute(attribute, translated);
+            }
+            return;
+        }
+        if (element.textContent !== translated) {
+            element.textContent = translated;
+        }
+    }
+
+    function translateKeyedTree(root) {
+        if (!(root instanceof Element)) return;
+        if (root.matches("[data-i18n]")) translateKeyedElement(root);
+        root.querySelectorAll("[data-i18n]").forEach(translateKeyedElement);
+    }
+
     function translateTextNode(node) {
-        if (!textSources.has(node)) textSources.set(node, node.nodeValue);
+        if (node.parentElement?.closest("[data-i18n]")) return;
+        const currentValue = node.nodeValue;
+        if (!textSources.has(node) || textRenderedValues.get(node) !== currentValue) {
+            textSources.set(node, currentValue);
+        }
         const source = textSources.get(node);
         const leading = source.match(/^\s*/)?.[0] || "";
         const trailing = source.match(/\s*$/)?.[0] || "";
@@ -756,47 +1323,115 @@
             ? "Member"
             : translate(content);
         const nextValue = `${leading}${translated}${trailing}`;
+        textRenderedValues.set(node, nextValue);
         if (node.nodeValue !== nextValue) node.nodeValue = nextValue;
     }
 
     function translateElementAttributes(element) {
         ["placeholder", "title", "aria-label", "alt", "data-prompt"].forEach(attribute => {
-            if (!element.hasAttribute(attribute)) return;
             let sources = attributeSources.get(element);
             if (!sources) {
                 sources = {};
                 attributeSources.set(element, sources);
             }
-            if (!(attribute in sources)) sources[attribute] = element.getAttribute(attribute);
+            let renderedValues = attributeRenderedValues.get(element);
+            if (!renderedValues) {
+                renderedValues = {};
+                attributeRenderedValues.set(element, renderedValues);
+            }
+            if (!element.hasAttribute(attribute)) {
+                delete sources[attribute];
+                delete renderedValues[attribute];
+                return;
+            }
+            const currentValue = element.getAttribute(attribute);
+            if (!(attribute in sources) || renderedValues[attribute] !== currentValue) {
+                sources[attribute] = currentValue;
+            }
             const source = sources[attribute];
             const translated = translate(source);
-            if (element.getAttribute(attribute) !== translated) {
+            renderedValues[attribute] = translated;
+            if (currentValue !== translated) {
                 element.setAttribute(attribute, translated);
             }
         });
     }
 
-    function translateTree(root) {
+    function translateTree(root, includeLegacy = true) {
         if (!(root instanceof Element) || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(root.tagName)) return;
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        let node;
-        while ((node = walker.nextNode())) {
-            if (!/^(SCRIPT|STYLE|NOSCRIPT)$/.test(node.parentElement?.tagName || "")) {
-                translateTextNode(node);
+        if (includeLegacy) {
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            let node;
+            while ((node = walker.nextNode())) {
+                if (!/^(SCRIPT|STYLE|NOSCRIPT)$/.test(node.parentElement?.tagName || "")) {
+                    translateTextNode(node);
+                }
             }
+
+            translateElementAttributes(root);
+            root.querySelectorAll("*").forEach(translateElementAttributes);
+        }
+        translateKeyedTree(root);
+    }
+
+    function updateMutationObserver() {
+        if (!document.documentElement) return;
+        if (language !== "en") {
+            mutationObserver?.disconnect();
+            return;
         }
 
-        translateElementAttributes(root);
-        root.querySelectorAll("*").forEach(translateElementAttributes);
+        if (!mutationObserver) {
+            mutationObserver = new MutationObserver(records => {
+                records.forEach(record => {
+                    if (record.type === "characterData") {
+                        const keyedElement = record.target.parentElement?.closest("[data-i18n]");
+                        if (keyedElement) translateKeyedElement(keyedElement);
+                        else translateTextNode(record.target);
+                        return;
+                    }
+                    if (record.type === "attributes") {
+                        if (record.target.hasAttribute("data-i18n")) {
+                            translateKeyedElement(record.target);
+                        }
+                        translateElementAttributes(record.target);
+                        return;
+                    }
+                    record.addedNodes.forEach(node => {
+                        if (node.nodeType === Node.TEXT_NODE) {
+                            const keyedElement = node.parentElement?.closest("[data-i18n]");
+                            if (keyedElement) translateKeyedElement(keyedElement);
+                            else translateTextNode(node);
+                        } else if (node.nodeType === Node.ELEMENT_NODE) {
+                            translateTree(node);
+                        }
+                    });
+                });
+            });
+        }
+
+        mutationObserver.observe(document.documentElement, {
+            childList: true,
+            characterData: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: [
+                "placeholder", "title", "aria-label", "alt", "data-prompt",
+                "data-i18n", "data-i18n-attr"
+            ]
+        });
     }
 
     function applyLanguage(nextLanguage) {
+        const previousLanguage = language;
         language = nextLanguage === "en" ? "en" : "vi";
         localStorage.setItem(STORAGE_KEY, language);
         document.documentElement.lang = language;
 
-        if (document.head) translateTree(document.head);
-        if (document.body) translateTree(document.body);
+        const includeLegacy = language === "en" || previousLanguage === "en";
+        if (document.head) translateTree(document.head, includeLegacy);
+        if (document.body) translateTree(document.body, includeLegacy);
+        updateMutationObserver();
 
         const select = document.getElementById("settingsLanguage");
         if (select) select.value = language;
@@ -813,7 +1448,9 @@
             return language === "en" ? "en-US" : "vi-VN";
         },
         setLanguage: applyLanguage,
-        translate
+        translate,
+        t: translateKey,
+        translateTree
     };
 
     function bindLanguageSelect() {
@@ -829,27 +1466,6 @@
         bindLanguageSelect();
         applyLanguage(language);
     });
-
-    const observer = new MutationObserver(records => {
-        records.forEach(record => {
-            if (record.type === "characterData") {
-                translateTextNode(record.target);
-                return;
-            }
-            record.addedNodes.forEach(node => {
-                if (node.nodeType === Node.TEXT_NODE) translateTextNode(node);
-                else if (node.nodeType === Node.ELEMENT_NODE) translateTree(node);
-            });
-        });
-    });
-
-    if (document.documentElement) {
-        observer.observe(document.documentElement, {
-            childList: true,
-            characterData: true,
-            subtree: true
-        });
-    }
 
     window.addEventListener("storage", event => {
         if (event.key === STORAGE_KEY) applyLanguage(event.newValue);

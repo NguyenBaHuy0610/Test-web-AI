@@ -1,0 +1,1335 @@
+/* =========================================================
+   EVENT SCOPE — thanh chọn nhiều sự kiện + màu theo sự kiện
+   --ev: màu của sự kiện, được đặt inline bởi js/event-scope.js
+========================================================= */
+
+.event-scope-host { margin: 0 0 14px; }
+
+.event-scope {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2-5) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+}
+
+.event-scope-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    color: var(--text-secondary);
+    font-size: var(--fs-sm);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.event-scope-label svg { width: 15px; height: 15px; color: var(--primary); }
+
+.event-scope-chips {
+    display: flex;
+    flex: 1 1 320px;
+    flex-wrap: wrap;
+    gap: var(--space-1-5);
+    min-width: 0;
+}
+
+.event-scope-hint {
+    margin-left: auto;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+}
+
+.event-scope.is-empty .event-scope-hint { margin-left: 0; }
+
+.event-chip {
+    --ev: var(--primary);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    max-width: min(260px, 100%);
+    min-width: 0;
+    min-height: 32px;
+    padding: 0 var(--space-2-5);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    cursor: pointer;
+    transition: var(--transition);
+}
+
+.event-chip:hover {
+    border-color: var(--ev);
+    background: color-mix(in srgb, var(--ev) 8%, var(--surface));
+}
+
+.event-chip:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+
+.event-chip.is-active {
+    border-color: var(--ev);
+    background: color-mix(in srgb, var(--ev) 16%, var(--surface));
+    color: color-mix(in srgb, var(--ev) 70%, var(--text-primary));
+    box-shadow: inset 0 0 0 1px var(--ev);
+}
+
+.event-chip.is-all.is-active {
+    border-color: var(--primary);
+    background: var(--primary-light);
+    color: var(--primary-dark);
+    box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.event-chip-dot {
+    flex: 0 0 auto;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--ev);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--ev) 22%, transparent);
+}
+
+.event-chip-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.event-chip-count {
+    flex: 0 0 auto;
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-secondary);
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    text-align: center;
+}
+
+.event-chip.is-active .event-chip-count {
+    background: color-mix(in srgb, var(--ev) 22%, var(--surface));
+    color: inherit;
+}
+
+/* Huy hiệu sự kiện nhỏ trong bảng / thẻ */
+.event-badge {
+    --ev: var(--primary);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    padding: 2px 8px 2px 6px;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--ev) 13%, var(--surface));
+    color: color-mix(in srgb, var(--ev) 72%, var(--text-primary));
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    line-height: 1.5;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+
+.event-badge .event-chip-dot { width: 8px; height: 8px; box-shadow: none; }
+
+.event-badge-more {
+    --ev: var(--text-muted);
+    flex: 0 0 auto;
+    cursor: help;
+}
+
+/* ---------- Nhiều sự kiện: thu gọn / tìm kiếm ---------- */
+
+.event-scope-more {
+    border-style: dashed;
+    color: var(--text-secondary);
+}
+
+.event-scope-more svg { width: 14px; height: 14px; }
+
+/* Nhiều sự kiện: danh sách thả xuống (không bung hết chip ra trang). */
+.event-scope.is-compact { position: relative; }
+
+.event-scope-more.is-open {
+    border-style: solid;
+    border-color: var(--primary);
+    color: var(--primary-dark);
+}
+
+.event-scope-more.is-open svg { transform: rotate(180deg); }
+
+.event-scope-popover {
+    position: absolute;
+    z-index: 60;
+    top: calc(100% + 6px);
+    right: var(--space-3);
+    width: min(380px, calc(100% - 2 * var(--space-3)));
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-2-5);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow-md);
+    animation: event-scope-pop .12s ease-out;
+}
+
+@keyframes event-scope-pop {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: none; }
+}
+
+.event-scope-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 300px;
+    overflow-y: auto;
+    margin: 0 calc(-1 * var(--space-1));
+    padding: 0 var(--space-1);
+    scrollbar-width: thin;
+}
+
+.event-scope-option {
+    --ev: var(--primary);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: 40px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: var(--fs-sm);
+    text-align: left;
+    cursor: pointer;
+}
+
+.event-scope-option[hidden] { display: none; }
+.event-scope-option:hover { background: color-mix(in srgb, var(--ev) 8%, var(--surface)); }
+.event-scope-option:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.event-scope-option.is-checked { background: color-mix(in srgb, var(--ev) 12%, var(--surface)); }
+
+.event-scope-check {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    display: grid;
+    place-items: center;
+    border: 1.5px solid var(--border);
+    border-radius: 5px;
+    background: var(--surface);
+}
+
+.event-scope-option.is-checked .event-scope-check {
+    border-color: var(--ev);
+    background: var(--ev);
+}
+
+.event-scope-option.is-checked .event-scope-check::after {
+    content: "";
+    width: 4px;
+    height: 8px;
+    margin-top: -2px;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+
+.event-scope-option-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.event-scope-option-name {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.event-scope-option-text small {
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+}
+
+.event-scope-popover .event-scope-search { flex: 0 0 auto; width: 100%; }
+.event-scope-search input:focus,
+.event-scope-search input:focus-visible { outline: none !important; box-shadow: none !important; border: 0 !important; }
+
+.event-scope-popover-foot {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+}
+
+.event-scope-popover-foot span { flex: 1 1 auto; text-align: right; }
+
+.event-scope-link,
+.event-scope-done {
+    min-height: 30px;
+    padding: 0 12px;
+    border-radius: var(--radius-pill);
+    font: inherit;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.event-scope-link { border: 0; background: transparent; color: var(--primary); }
+.event-scope-link:hover { background: var(--primary-light); }
+.event-scope-done { border: 0; background: var(--primary); color: var(--on-primary, #fff); }
+.event-scope-done:hover { background: var(--primary-dark); }
+
+.event-scope-search {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    flex: 0 1 260px;
+    min-height: 32px;
+    padding: 0 var(--space-2-5);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface-secondary);
+}
+
+.event-scope-search svg { width: 14px; height: 14px; color: var(--text-muted); }
+
+.event-scope-search input {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: var(--fs-sm);
+}
+
+.event-scope-search:focus-within { border-color: var(--primary); box-shadow: var(--shadow-focus); }
+
+.event-scope-no-match {
+    margin: 0;
+    padding: var(--space-3) 0;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+    font-style: italic;
+}
+
+.event-chip[hidden] { display: none; }
+
+.event-board-toggle {
+    grid-column: 1 / -1;
+    justify-self: center;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    min-height: 34px;
+    padding: 0 var(--space-4);
+    border: 1px dashed var(--border-dark);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: var(--fs-sm);
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.event-board-toggle:hover { color: var(--primary-dark); border-color: var(--primary); }
+.event-board-toggle svg { width: 15px; height: 15px; }
+
+.event-badge-list { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* =========================================================
+   BẢNG CÔNG VIỆC THEO SỰ KIỆN (task-list)
+========================================================= */
+
+.event-board-section { margin-bottom: var(--space-5); }
+
+.event-board-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+}
+
+.event-board-header h2 {
+    color: var(--text-primary);
+    font-size: 1rem;
+    font-weight: 800;
+}
+
+.event-board-header p {
+    margin-top: 3px;
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+}
+
+.event-board-range {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-secondary);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+}
+
+.event-board-range-options {
+    display: inline-flex;
+    padding: 3px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+}
+
+.event-board-range-options button {
+    min-height: 28px;
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: var(--fs-sm);
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.event-board-range-options button[aria-pressed="true"] {
+    background: var(--primary);
+    color: var(--palette-color-ffffff);
+}
+
+.event-board {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: var(--space-3);
+}
+
+.event-lane {
+    --ev: var(--primary);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-top: 4px solid var(--ev);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+}
+
+.event-lane-header {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-3) var(--space-2);
+    background: color-mix(in srgb, var(--ev) 7%, var(--surface));
+}
+
+.event-lane-header .event-chip-dot { margin-top: 5px; }
+
+.event-lane-title { flex: 1 1 auto; min-width: 0; }
+
+.event-lane-title strong {
+    display: block;
+    overflow: hidden;
+    color: var(--text-primary);
+    font-size: var(--fs-md);
+    font-weight: 800;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.event-lane-title small {
+    display: block;
+    margin-top: 2px;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+}
+
+.event-lane-progress {
+    height: 4px;
+    margin-top: var(--space-2);
+    overflow: hidden;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--ev) 15%, var(--surface));
+}
+
+.event-lane-progress span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--ev);
+}
+
+.event-lane-count {
+    flex: 0 0 auto;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--ev) 16%, var(--surface));
+    color: color-mix(in srgb, var(--ev) 72%, var(--text-primary));
+    font-size: var(--fs-xs);
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.event-lane-list {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
+    list-style: none;
+}
+
+.event-lane-task {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    padding: var(--space-2);
+    border: 0;
+    border-radius: var(--radius-soft);
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: var(--fs-sm);
+    text-align: left;
+    cursor: pointer;
+}
+
+.event-lane-task:hover { background: color-mix(in srgb, var(--ev) 8%, var(--surface)); }
+.event-lane-task:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+
+.event-lane-task-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.event-lane-due {
+    flex: 0 0 auto;
+    padding: 1px 7px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-secondary);
+    color: var(--text-secondary);
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.event-lane-due.is-today { background: var(--warning-bg); color: var(--warning); }
+.event-lane-due.is-overdue { background: var(--danger-bg); color: var(--danger); }
+
+.event-lane-empty {
+    padding: var(--space-4) var(--space-3);
+    color: var(--text-muted);
+    font-size: var(--fs-sm);
+    text-align: center;
+}
+
+.event-lane-more {
+    padding: 2px var(--space-2) var(--space-1);
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+}
+
+.event-lane-footer {
+    padding: var(--space-1-5) var(--space-3) var(--space-2);
+    border-top: 1px dashed var(--border);
+}
+
+/* "Xem toàn bộ": dạng liên kết nhẹ, không chiếm cả khối nút. */
+.event-lane-footer button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+    padding: 0 var(--space-1);
+    border: 0;
+    border-radius: var(--radius-tight);
+    background: transparent;
+    color: color-mix(in srgb, var(--ev) 72%, var(--text-primary));
+    font: inherit;
+    font-size: var(--fs-sm);
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.event-lane-footer button:hover { text-decoration: underline; }
+.event-lane-footer button:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.event-lane-footer svg { width: 14px; height: 14px; }
+
+/* Dải màu sự kiện bên trái mỗi dòng của bảng */
+tr[data-event-color] > td:first-child { box-shadow: inset 4px 0 0 var(--ev); }
+
+/* =========================================================
+   MÀU SỰ KIỆN TRONG LỊCH
+========================================================= */
+
+.month-day-task.has-event:not(.is-completed):not(.is-overdue) {
+    border-left-color: var(--ev);
+    background: color-mix(in srgb, var(--ev) 14%, var(--surface));
+    color: color-mix(in srgb, var(--ev) 70%, var(--text-primary));
+}
+
+.month-day-task.has-event.is-completed,
+.month-day-task.has-event.is-overdue {
+    box-shadow: inset -4px 0 0 var(--ev);
+}
+
+.week-task-card.has-event,
+.day-task-card.has-event { border-left: 4px solid var(--ev); }
+
+.upcoming-deadline-item.has-event .upcoming-task-title > svg { color: var(--ev); }
+
+.gantt-task-info.has-event { box-shadow: inset 4px 0 0 var(--ev); }
+
+.gantt-bar.has-event:not(.is-completed) {
+    border-color: var(--ev);
+    background: color-mix(in srgb, var(--ev) 26%, var(--surface));
+    color: color-mix(in srgb, var(--ev) 70%, var(--text-primary));
+}
+
+.gantt-bar.has-event:not(.is-completed)::before { background: var(--ev); }
+
+.calendar-event-legend .event-badge { margin-right: 4px; }
+
+@media (max-width: 720px) {
+    .event-scope-hint { width: 100%; margin-left: 0; }
+    .event-scope-chips {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        padding-bottom: 2px;
+        scrollbar-width: thin;
+    }
+    .event-chip { flex: 0 0 auto; }
+    .event-board { grid-template-columns: 1fr; }
+}
+
+/* =========================================================
+   THÀNH VIÊN THEO SỰ KIỆN (members) — bảng có thêm 1 cột
+========================================================= */
+
+.member-table th:nth-child(1) { width: 19%; }
+.member-table th:nth-child(2) { width: 12%; }
+.member-table th:nth-child(3) { width: 18%; }
+.member-table th:nth-child(4) { width: 11%; }
+.member-table th:nth-child(5) { width: 18%; }
+.member-table th:nth-child(6) { width: 12%; text-align: left; }
+/* Đủ chỗ cho nút "Chi tiết". */
+.member-table th:nth-child(7) { width: 10%; text-align: center; }
+
+/* Cho tên sự kiện xuống dòng thay vì bị cắt mất chữ */
+.member-events-cell .event-badge {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    line-height: 1.35;
+    padding-top: 3px;
+    padding-bottom: 3px;
+    border-radius: var(--radius-soft);
+}
+
+.member-events-cell .event-badge .event-chip-dot { align-self: flex-start; margin-top: 4px; }
+
+.member-no-event {
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    font-style: italic;
+}
+
+/* Huy hiệu sự kiện trong lịch & danh sách */
+/* Lịch: mỗi deadline sắp tới gọn 3 dòng (tên · ngày + nhóm · sự kiện + trạng thái). */
+.upcoming-deadline-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px var(--space-2);
+    padding: 10px 1px;
+}
+.upcoming-deadline-item .upcoming-task-title,
+.upcoming-deadline-item .upcoming-task-meta { grid-column: 1 / -1; margin: 0; }
+.upcoming-task-event { display: block; grid-column: 1; min-width: 0; margin: 0; }
+.upcoming-task-event .event-badge { max-width: 100%; }
+.upcoming-deadline-item .upcoming-task-status { grid-column: 2; justify-self: end; font-size: var(--fs-xs); white-space: nowrap; }
+.day-task-event { margin: 0 0 var(--space-2); }
+.task-row-meta .event-badge { margin-right: 4px; }
+.team-deadline-task-info small .event-badge { margin-right: 2px; }
+
+/* =========================================================
+   TRANG CHỦ — tổng quan nhiều sự kiện
+   Một khung trắng giống thẻ sự kiện & khung chat bên dưới.
+========================================================= */
+.dash-events[hidden] { display: none !important; }
+
+.dash-events {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: 13px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--palette-color-ffffff, var(--surface));
+}
+
+/* Khi đã có sự kiện thì không cần thẻ "Chưa có sự kiện". */
+.dashboard-flow:has(.dash-events:not([hidden])) .no-event-card { display: none; }
+/* Giữ khung chat đủ cao dù phía trên có thêm khu sự kiện. */
+.dashboard-flow:has(.dash-events:not([hidden])) .chat-panel { min-height: 460px; }
+
+/* ---- Tiêu đề ---- */
+.dash-events-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: 28px;
+}
+
+.dash-events-heading {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1-5) var(--space-3);
+    min-width: 0;
+}
+
+.dash-events-heading h2 {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0;
+    color: var(--text-primary);
+    font-size: var(--fs-md);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.dash-events-total {
+    min-width: 22px;
+    padding: 1px 7px;
+    border-radius: var(--radius-pill);
+    background: var(--primary-light);
+    color: var(--primary-dark);
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    text-align: center;
+}
+
+.dash-events-total:empty { display: none; }
+
+.dash-events-tools {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+/* Hai nút cùng một kiểu với nút "Rút gọn" của thẻ sự kiện. */
+.dash-events-create {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+    padding: 0 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-tight);
+    background: var(--palette-color-ffffff, var(--surface));
+    color: var(--primary);
+    font: inherit;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.dash-events-create:hover { border-color: var(--primary-dark); }
+.dash-events-create svg { width: 14px; height: 14px; }
+.dash-events-create[hidden] { display: none; }
+
+/* ---- Thân: thanh lọc + hàng thẻ ---- */
+.dash-events-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+.dash-events-body[hidden] { display: none; }
+
+.dash-events .event-scope-host { margin: 0; }
+
+/* Thanh lọc nằm phẳng trong khung, không lồng thêm hộp. */
+.dash-events .event-scope {
+    padding: 0 0 var(--space-3);
+    border: 0;
+    border-bottom: 1px dashed var(--border);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+/* Số "x/y sự kiện" đã có ở tiêu đề. */
+.dash-events .event-scope-hint { display: none; }
+
+/* Một hàng thẻ cuộn ngang: 10+ sự kiện vẫn chỉ chiếm 1 hàng. */
+.dash-events-row {
+    position: relative;
+    display: grid;
+    grid-auto-columns: minmax(272px, 1fr);
+    grid-auto-flow: column;
+    gap: var(--space-3);
+    padding-bottom: var(--space-1);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: thin;
+}
+
+/* ---- Thẻ sự kiện ---- */
+.dash-event-card {
+    --ev: var(--primary);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding: 13px 12px 11px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--palette-color-ffffff, var(--surface));
+    scroll-snap-align: start;
+}
+
+/* Dải màu sự kiện: thẳng, bị góc bo cắt gọn. */
+.dash-event-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 3px;
+    background: var(--ev);
+}
+
+.dash-event-card.is-ai {
+    border-color: color-mix(in srgb, var(--ev) 45%, var(--border));
+    background: color-mix(in srgb, var(--ev) 5%, var(--palette-color-ffffff, var(--surface)));
+}
+
+.dash-event-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+}
+
+.dash-event-head strong {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-primary);
+    font-size: var(--fs-sm);
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dash-event-ai-tag {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 7px;
+    border-radius: var(--radius-pill);
+    background: var(--ev);
+    color: var(--palette-color-ffffff);
+    font-size: var(--fs-xs);
+    font-weight: 700;
+}
+
+.dash-event-ai-tag svg { width: 11px; height: 11px; }
+
+.dash-event-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin-top: -4px;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+}
+
+.dash-event-meta > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.dash-event-status {
+    flex: 0 0 auto;
+    font-weight: 700;
+}
+
+.dash-event-status::before { content: "· "; color: var(--text-muted); font-weight: 400; }
+.dash-event-status.is-live { color: var(--success); }
+.dash-event-status.is-upcoming { color: var(--info); }
+.dash-event-status.is-past { color: var(--warning); }
+
+/* Mô tả sự kiện: tối đa 2 dòng, rê chuột để xem đủ. */
+.dash-event-desc {
+    display: -webkit-box;
+    margin: 0;
+    overflow: hidden;
+    color: var(--text-secondary);
+    font-size: var(--fs-xs);
+    line-height: 1.45;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+/* Tiến độ: thanh + "x/y việc xong" trên cùng một dòng. */
+.dash-event-progress {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.dash-event-progress .event-lane-progress { flex: 1 1 auto; margin-top: 0; height: 5px; }
+
+.dash-event-count {
+    flex: 0 0 auto;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+}
+
+.dash-event-count b { color: var(--text-primary); font-weight: 700; }
+
+/* Dòng cuối: cờ việc gấp bên trái, nút bên phải. */
+.dash-event-foot {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px var(--space-2);
+    margin-top: auto;
+    min-height: 28px;
+}
+
+.dash-event-flags {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
+}
+
+.dash-event-flag {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 7px;
+    border-radius: var(--radius-pill);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.dash-event-flag svg { width: 12px; height: 12px; }
+.dash-event-flag.is-overdue { background: var(--danger-bg); color: var(--danger); }
+.dash-event-flag.is-soon { background: var(--warning-bg); color: var(--warning); }
+.dash-event-flag.is-calm { padding: 0; color: var(--text-muted); font-weight: 500; }
+
+.dash-event-actions {
+    display: flex;
+    flex: 0 0 auto;
+    margin-left: auto;
+    gap: 4px;
+}
+
+.dash-event-actions > * {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 28px;
+    padding: 0 9px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-tight);
+    background: var(--palette-color-ffffff, var(--surface));
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+/* Hai lối tắt chỉ còn biểu tượng (tên nằm ở title/aria-label). */
+.dash-event-actions > .is-icon { width: 28px; padding: 0; }
+/* Nút có chữ ngắn để người dùng biết bấm vào sẽ đi đâu. */
+.dash-event-actions > * { padding: 0 8px; }
+
+.dash-event-actions > *:hover {
+    border-color: var(--ev);
+    color: color-mix(in srgb, var(--ev) 75%, var(--text-primary));
+}
+
+.dash-event-actions > *:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.dash-event-actions svg { width: 13px; height: 13px; flex: 0 0 auto; }
+
+.dash-event-ai[aria-pressed="true"] {
+    border-color: var(--ev);
+    background: var(--ev);
+    color: var(--palette-color-ffffff);
+    cursor: default;
+}
+
+.dash-event-ai[aria-pressed="true"]:hover { color: var(--palette-color-ffffff); }
+
+/* ---- Rút gọn: tiêu đề + 1 dòng tóm tắt ---- */
+.dash-events-summary[hidden] { display: none; }
+
+.dash-events-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1-5) var(--space-2);
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--fs-xs);
+}
+
+.dash-events-summary-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.dash-events-summary .event-chip-dot { width: 9px; height: 9px; }
+.dash-events-summary-more { color: var(--text-muted); font-weight: 700; }
+.dash-events-summary b.is-overdue { color: var(--danger); }
+.dash-events-summary b.is-soon { color: var(--warning); }
+
+/* Sự kiện AI đang dùng (khi rút gọn): 1 nhãn nhỏ cuối dòng tóm tắt. */
+.dash-events-summary-ai {
+    --ev: var(--primary);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: min(320px, 100%);
+    padding: 1px 8px 1px 6px;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--ev) 12%, transparent);
+    color: color-mix(in srgb, var(--ev) 70%, var(--text-primary));
+    font-weight: 600;
+}
+
+.dash-events-summary-ai svg { flex: 0 0 auto; width: 12px; height: 12px; }
+.dash-events-summary-ai span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Thông tin sự kiện của đoạn chat: dải mỏng ngay dưới tiêu đề khung chat,
+   mở/thu bằng nút tên sự kiện. Tên đã có ở nút nên ẩn phần đầu thẻ. */
+.chat-panel .active-event-card:not(.is-open) { display: none !important; }
+
+.chat-panel .active-event-card {
+    --ev: var(--primary);
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 9px 13px 10px;
+    border: 0;
+    border-bottom: 1px solid var(--palette-color-f7e3ee, var(--border));
+    border-radius: 0;
+    background: color-mix(in srgb, var(--ev) 5%, var(--palette-color-ffffff, var(--surface)));
+}
+
+.chat-panel .active-event-card.has-event-color { border-left: 0; }
+.chat-panel .active-event-header,
+.chat-panel .active-event-pill { display: none; }
+.chat-panel .active-event-details { gap: 6px; }
+
+/* Mô tả sự kiện. */
+.chat-panel .active-event-desc {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--fs-sm);
+    line-height: 1.45;
+}
+
+.chat-panel .active-event-footer { flex-wrap: wrap; gap: 6px var(--space-3); }
+.chat-panel .active-event-dates { font-size: var(--fs-xs); }
+.chat-panel .event-complete-button { min-height: 28px; padding: 0 var(--space-3); font-size: var(--fs-xs); }
+
+@media (max-width: 560px) {
+    .dash-events-header { align-items: flex-start; }
+    .dash-events-row { grid-auto-columns: 84%; }
+    .dashboard-flow:has(.dash-events:not([hidden])) .chat-panel { min-height: 380px; }
+}
+
+/* Tên sự kiện của đoạn chat đang mở (cạnh tiêu đề "Trợ lý AI"). */
+.chat-event-context[hidden] { display: none; }
+
+.chat-event-context {
+    --ev: var(--primary);
+    cursor: pointer;
+    min-height: 0;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: min(420px, 55%);
+    padding: 3px 10px;
+    border: 1px solid color-mix(in srgb, var(--ev) 30%, var(--border));
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, var(--ev) 9%, var(--palette-color-ffffff, var(--surface)));
+    color: color-mix(in srgb, var(--ev) 65%, var(--text-primary));
+    font-size: var(--fs-xs);
+    font-weight: 600;
+}
+
+.chat-event-context .event-chip-dot { flex: 0 0 auto; width: 8px; height: 8px; background: var(--ev); }
+.chat-event-context-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Đã có tên sự kiện thì không cần câu "Đồng hành cùng sự kiện của bạn". */
+.chat-panel-header:has(.chat-event-context:not([hidden])) small { display: none; }
+
+.chat-event-context:hover { border-color: var(--ev); }
+.chat-event-context:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.chat-event-context-chevron { flex: 0 0 auto; width: 13px; height: 13px; transition: transform .15s ease; }
+.chat-event-context[aria-expanded="true"] .chat-event-context-chevron { transform: rotate(180deg); }
+.chat-event-context-note {
+    flex: 0 0 auto;
+    padding: 0 6px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-secondary, #f4eef2);
+    color: var(--text-muted);
+    font-weight: 600;
+}
+
+/* Danh sách công việc: khung theo sự kiện bị ẩn khi chỉ có 1 sự kiện. */
+.event-board-section[hidden] { display: none !important; }
+
+/* Danh sách công việc: nút rút gọn khung "Công việc theo sự kiện" */
+.event-board-header > div:first-child { flex: 1 1 200px; min-width: 0; }
+
+.event-board-tools {
+    flex: 0 0 auto;
+    margin-left: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+}
+
+.event-board-collapse {
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-tight, 8px);
+    background: var(--palette-color-ffffff, var(--surface));
+    color: var(--primary);
+    font: inherit;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    cursor: pointer;
+}
+.event-board-collapse:hover { border-color: var(--primary-dark); }
+.event-board-collapse:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+
+.event-board-summary {
+    margin-left: var(--space-2);
+    color: var(--text-secondary);
+    font-size: var(--fs-sm);
+    font-weight: 500;
+}
+.event-board-summary[hidden] { display: none; }
+.event-board-summary b.is-overdue { color: var(--danger); }
+.event-board-summary b.is-soon { color: var(--warning); }
+
+.event-board-section.is-collapsed .event-board,
+.event-board-section.is-collapsed .event-board-range,
+.event-board-section.is-collapsed .event-board-header p { display: none; }
+.event-board-section.is-collapsed .event-board-header { align-items: center; margin-bottom: 0; }
+
+
+/* ---------- Thanh sự kiện gọn (nhiều sự kiện) ---------- */
+.event-scope-hint[hidden] { display: none; }
+
+/* Nhãn "Sự kiện" tách khỏi chip bằng một vạch mảnh. */
+.event-scope-label {
+    padding-right: var(--space-3);
+    border-right: 1px solid var(--border);
+}
+
+.event-scope.is-compact { flex-wrap: nowrap; }
+.event-scope.is-compact .event-scope-chips { flex-wrap: nowrap; align-items: center; }
+
+.event-scope-sep {
+    flex: 0 0 auto;
+    width: 1px;
+    height: 20px;
+    margin: 0 2px;
+    background: var(--border);
+}
+
+.event-chip-remove {
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    margin-right: -4px;
+    border-radius: 50%;
+    color: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1;
+    opacity: .6;
+}
+
+.event-chip-remove:hover {
+    opacity: 1;
+    background: color-mix(in srgb, var(--ev) 25%, var(--surface));
+}
+
+.event-scope-extra {
+    flex: 0 0 auto;
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+
+.event-scope-more {
+    flex: 0 0 auto;
+    gap: 6px;
+    border-style: solid;
+    border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+    color: var(--primary-dark);
+}
+
+.event-scope-more:hover { background: var(--primary-light); border-color: var(--primary); }
+
+.event-scope.is-compact .event-chip.is-all { flex: 0 0 auto; }
+
+.event-scope-more.is-open svg { transform: none; }
+.event-scope-more.is-open svg:last-child { transform: rotate(180deg); }
+
+/* "+k đã chọn" → danh sách các sự kiện đang chọn */
+.event-scope-extra { gap: 4px; }
+.event-scope-extra svg { width: 14px; height: 14px; transition: transform .15s ease; }
+.event-scope-extra.is-open {
+    border-color: var(--primary);
+    background: var(--primary-light);
+    color: var(--primary-dark);
+}
+.event-scope-extra.is-open svg { transform: rotate(180deg); }
+
+.event-scope-popover-head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 2px 4px 6px;
+    border-bottom: 1px solid var(--border);
+}
+.event-scope-popover-head strong { color: var(--text-primary); font-size: var(--fs-sm); }
+.event-scope-popover-head span { color: var(--text-muted); font-size: var(--fs-xs); }
+.event-scope-link { display: inline-flex; align-items: center; gap: 4px; }
+.event-scope-link svg { width: 14px; height: 14px; }
+
+/* Chip đang chọn trên thanh thu gọn: tên co lại, số + dấu × luôn đủ chỗ. */
+.event-scope.is-compact .event-chip:not(.is-all):not(.event-scope-more):not(.event-scope-extra) {
+    flex: 0 1 auto;
+    max-width: 230px;
+}
+.event-chip-remove { flex: 0 0 auto; }
+
+/* Đang mở mà vẽ lại (vừa tick) thì không chạy lại hiệu ứng mở. */
+.event-scope-popover.no-anim { animation: none; }
+.event-scope-option,
+.event-scope-check { transition: none; }
+
+/* ---- Mũi tên cuộn hàng thẻ sự kiện (dashboard) ---- */
+.dash-events-rail { position: relative; }
+.dash-events-rail.has-more::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: var(--space-1);
+    width: 48px;
+    pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--surface, #fff));
+}
+.dash-events-nav {
+    position: absolute;
+    z-index: 2;
+    top: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: var(--palette-color-ffffff, var(--surface));
+    color: var(--text-primary);
+    box-shadow: 0 4px 14px rgb(22 29 52 / 14%);
+    transform: translateY(-50%);
+    cursor: pointer;
+}
+.dash-events-nav[hidden] { display: none; }
+.dash-events-nav.is-prev { left: -6px; }
+.dash-events-nav.is-next { right: -6px; }
+.dash-events-nav:hover { border-color: var(--primary); color: var(--primary); }
+.dash-events-nav:focus-visible { outline: none; box-shadow: var(--shadow-focus); }
+.dash-events-nav svg { width: 18px; height: 18px; }
+@media (hover: none) { .dash-events-nav { display: none; } }
+
+.event-scope-legend {
+    margin: 0;
+    padding: 2px 12px 4px;
+    color: var(--text-muted);
+    font-size: var(--fs-xs);
+    text-align: right;
+}
