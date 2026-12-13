@@ -70,6 +70,7 @@ revoke all on table public.member_planning_settings from public;
 revoke all on table public.member_planning_settings from anon;
 grant select, insert, update, delete
   on table public.member_planning_settings to authenticated;
+revoke truncate, references, trigger on table public.member_planning_settings from authenticated;
 
 notify pgrst, 'reload schema';
 
