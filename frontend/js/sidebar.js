@@ -1971,7 +1971,11 @@ async function initializeAceChatbot(container, user) {
                         page: document.body?.dataset?.page || "",
                         // Sự kiện đang chọn trên giao diện để ACE trả lời đúng sự kiện đó.
                         eventId: window.GeminiService?.getActiveEventId?.() ||
-                            localStorage.getItem("mediatask_active_event_id") || ""
+                            localStorage.getItem("mediatask_active_event_id") || "",
+                        // ID cuộc chat để server gắn sessionId cho trace Langfuse,
+                        // gom các lượt cùng một cuộc thành một phiên. persistCurrentConversation
+                        // ở trên đã sinh id ổn định cho cuộc mới trước khi gửi.
+                        conversationId: currentConversationId || ""
                     }
                 }),
                 signal: controller.signal
