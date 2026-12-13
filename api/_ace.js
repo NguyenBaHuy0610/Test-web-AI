@@ -859,12 +859,15 @@ async function handleAceChat({ authHeader, body, env }) {
 // Khung "Trợ lý AI lập timeline" ở Dashboard: CHỈ Trưởng nhóm. Groq chính, Gemini dự phòng.
 // (Thành viên dùng ACE chạy bằng Gemini; giao diện cũng ẩn khung này với thành viên.)
 // body: { system: "chỉ dẫn + dữ liệu sự kiện do trang dashboard dựng", messages: [{role, content}] }
-// Đánh giá chất lượng câu trả lời timeline phía server (chỉ để đo, không đổi
-// hành vi): nhận diện khối timeline_data như frontend (fence timeline_data/
-// json/trần), thử parse JSON, đếm task. Kết quả vào metadata Langfuse.
-function analyzeTimelineReply(text) {
+// Đánh giá + validate schema câu trả lời timeline phía server (giai đoạn 3
+// phân tích AI 2026-12-13): nhận diện khối timeline_data như frontend
+// (fence timeline_data/json/trần), parse JSON, rồi kiểm tra cấu trúc tối
+// thiểu trước khi trả về client. Plan sai cấu trúc bị gỡ khối JSON khỏi
+// reply kèm lý do rõ, thay vì để engine client tự xử lý dữ liệu hỏng.
+const TIMELINE_ROLES = new Set(["content", "design", "photo", "video", "edit", "general"]);
+
+function extractTimelineData(text) {
   const reply = String(text || "");
-  const result = { timelineOutcome: "none", timelineMode: "", taskCount: 0, replyChars: reply.length };
   const fencePattern = /```\s*(?:timeline_data|json)?\s*([\s\S]*?)(?:```|$)/g;
   let sawJsonLike = false;
   let match;
@@ -874,16 +877,133 @@ function analyzeTimelineReply(text) {
     sawJsonLike = true;
     try {
       const parsed = JSON.parse(inner.replace(/,\s*([}\]])/g, "$1"));
-      const tasks = Array.isArray(parsed.tasks) ? parsed.tasks : [];
-      result.timelineOutcome = "valid";
-      result.timelineMode = typeof parsed.mode === "string" ? parsed.mode.slice(0, 20) : "";
-      result.taskCount = tasks.length;
-      return result;
+      return { parsed, block: match[0], sawJsonLike };
     } catch (e) {
       // thử khối tiếp theo
     }
   }
-  if (sawJsonLike) result.timelineOutcome = "parse_error";
+  return { parsed: null, block: "", sawJsonLike };
+}
+
+function validateTimelineData(parsed) {
+  const errors = [];
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return ["timeline_data không phải một object JSON"];
+  }
+  const mode = typeof parsed.mode === "string" ? parsed.mode : "";
+  if (mode && !["add", "view", "delete"].includes(mode)) {
+    errors.push(`mode "${mode}" không hợp lệ`);
+  }
+  if (mode === "delete") {
+    if (!Array.isArray(parsed.delete) || !parsed.delete.length ||
+        parsed.delete.some(id => typeof id !== "string" || !id.trim())) {
+      errors.push("mode delete cần mảng delete chứa mã task");
+    }
+    return errors;
+  }
+  if (mode === "view") return errors;
+
+  const tasks = parsed.tasks;
+  if (!Array.isArray(tasks) || !tasks.length) {
+    errors.push("tasks phải là mảng có ít nhất 1 công việc");
+    return errors;
+  }
+  if (tasks.length > 200) errors.push(`tasks có ${tasks.length} mục, vượt trần 200`);
+
+  const ids = new Set();
+  for (const [index, task] of tasks.entries()) {
+    const label = `task thứ ${index + 1}`;
+    if (!task || typeof task !== "object" || Array.isArray(task)) {
+      errors.push(`${label} không phải object`);
+      continue;
+    }
+    const id = typeof task.id === "string" ? task.id.trim() : "";
+    if (!id) errors.push(`${label} thiếu id`);
+    else if (ids.has(id)) errors.push(`id "${id}" bị trùng`);
+    else ids.add(id);
+
+    const name = typeof task.name === "string" ? task.name.trim() : "";
+    if (!name) errors.push(`${label}${id ? ` (${id})` : ""} thiếu tên`);
+
+    const duration = Number(task.duration);
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 24 * 30) {
+      errors.push(`${label}${id ? ` (${id})` : ""} có duration không hợp lệ (${task.duration})`);
+    }
+
+    if (task.roles !== undefined) {
+      const roles = Array.isArray(task.roles) ? task.roles : [task.roles];
+      for (const role of roles) {
+        if (!TIMELINE_ROLES.has(String(role).toLowerCase())) {
+          errors.push(`${label}${id ? ` (${id})` : ""} có role "${role}" không hợp lệ`);
+        }
+      }
+    }
+    for (const field of ["on_air", "deadline", "start_date", "end_date"]) {
+      const value = task[field];
+      if (value !== undefined && value !== null && value !== "" &&
+          typeof value === "string" && Number.isNaN(Date.parse(value))) {
+        errors.push(`${label}${id ? ` (${id})` : ""} có ${field} không phải ngày giờ hợp lệ`);
+      }
+    }
+  }
+
+  // Phụ thuộc: tự phụ thuộc là lỗi; vòng phụ thuộc giữa các task trong
+  // kế hoạch là lỗi. Mã trỏ ra ngoài danh sách được phép (task đã có của
+  // sự kiện ở mode add, engine client coi là external_deps).
+  const depsById = new Map();
+  for (const task of tasks) {
+    if (!task || typeof task !== "object") continue;
+    const id = typeof task.id === "string" ? task.id.trim() : "";
+    if (!id) continue;
+    const rawDeps = Array.isArray(task.depends_on)
+      ? task.depends_on
+      : (task.depends_on ? String(task.depends_on).split(/[;,]/) : []);
+    const deps = rawDeps.map(d => String(d).trim()).filter(Boolean);
+    if (deps.includes(id)) errors.push(`task ${id} tự phụ thuộc chính nó`);
+    depsById.set(id, deps.filter(d => ids.has(d) && d !== id));
+  }
+  const visiting = new Set();
+  const visited = new Set();
+  const hasCycle = (id) => {
+    if (visiting.has(id)) return true;
+    if (visited.has(id)) return false;
+    visiting.add(id);
+    for (const dep of depsById.get(id) || []) {
+      if (hasCycle(dep)) return true;
+    }
+    visiting.delete(id);
+    visited.add(id);
+    return false;
+  };
+  for (const id of depsById.keys()) {
+    if (hasCycle(id)) {
+      errors.push("phụ thuộc giữa các task tạo thành vòng");
+      break;
+    }
+  }
+  return errors;
+}
+
+function analyzeTimelineReply(text) {
+  const reply = String(text || "");
+  const result = {
+    timelineOutcome: "none", timelineMode: "", taskCount: 0,
+    replyChars: reply.length, timelineSchemaErrorCount: 0,
+    _parsed: null, _block: "", _schemaErrors: []
+  };
+  const { parsed, block, sawJsonLike } = extractTimelineData(reply);
+  if (!parsed) {
+    if (sawJsonLike) result.timelineOutcome = "parse_error";
+    return result;
+  }
+  const tasks = Array.isArray(parsed.tasks) ? parsed.tasks : [];
+  result.timelineMode = typeof parsed.mode === "string" ? parsed.mode.slice(0, 20) : "";
+  result.taskCount = tasks.length;
+  result._parsed = parsed;
+  result._block = block;
+  result._schemaErrors = validateTimelineData(parsed);
+  result.timelineSchemaErrorCount = result._schemaErrors.length;
+  result.timelineOutcome = result._schemaErrors.length ? "invalid_schema" : "valid";
   return result;
 }
 
@@ -971,15 +1091,24 @@ async function handleTimelineChat({ authHeader, body, env }) {
               }
             }
           }
+          const analysis = analyzeTimelineReply(aiResult.text);
+          const { _parsed, _block, _schemaErrors, ...timelineMeta } = analysis;
+          let replyText = aiResult.text;
+          if (_schemaErrors.length) {
+            // Plan sai cấu trúc: gỡ khối JSON để client không dựng timeline
+            // từ dữ liệu hỏng, trả lý do rõ để người dùng yêu cầu AI sửa.
+            replyText = replyText.replace(_block, "").trim();
+            replyText += `\n\n⚠️ Kế hoạch AI trả về chưa hợp lệ nên chưa dựng timeline: ${_schemaErrors.slice(0, 5).join("; ")}. Hãy yêu cầu AI lập lại kế hoạch.`;
+          }
           span.update({
-            output: aiResult.text,
+            output: replyText,
             metadata: {
               provider: aiResult.provider,
               model: aiResult.model,
-              ...analyzeTimelineReply(aiResult.text)
+              ...timelineMeta
             }
           });
-          return { status: 200, body: { reply: aiResult.text, provider: aiResult.provider } };
+          return { status: 200, body: { reply: replyText, provider: aiResult.provider } };
         }
       );
     } finally {

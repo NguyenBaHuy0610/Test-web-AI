@@ -1073,6 +1073,18 @@ function renderTimelinePlanCard(plan) {
         </tr>`;
     }).join("");
 
+    // Cảnh báo gói tối thiểu ngay trên bản nháp (giai đoạn 3 phân tích AI):
+    // trước đây chỉ cảnh báo sau khi lưu. Số task tính cả task đã có;
+    // lọc NLP loại task có thể làm bản nháp tụt dưới mức tối thiểu.
+    const packageMinimums = { standard: 8, advanced: 10, vip: 13 };
+    const packageLabels = { standard: "Tiêu chuẩn", advanced: "Nâng cao", vip: "VIP" };
+    const planPackage = plan.event?.package;
+    const packageMinimum = packageMinimums[planPackage];
+    const packageNotice = (!isSavedPlan && !isViewPlan && packageMinimum &&
+        tasks.length < packageMinimum)
+        ? `<div style="background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12.5px;color:#9a3412;">⚠️ Gói ${packageLabels[planPackage]} yêu cầu tối thiểu ${packageMinimum} task, bản nháp hiện có ${tasks.length} task${plan.filteredOut?.length ? ` (đã lọc bỏ ${plan.filteredOut.length} task không thuộc Multimedia)` : ""}. Bạn vẫn lưu được, nhưng nên bổ sung task trước khi lưu.</div>`
+        : "";
+
     const filterNotice = (plan.filteredOut && plan.filteredOut.length)
         ? `<div style="background:#fef9c3;border:1px solid #facc15;border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12.5px;color:#713f12;">⚠️ Đã lọc bỏ ${plan.filteredOut.length} công việc không thuộc ban Multimedia (điểm &lt; 0.1): ${plan.filteredOut.map(f => `<strong>${escapeHTML(f.name)}</strong> (${Number(f.score).toFixed(2)})`).join(", ")}.</div>`
         : "";
@@ -1085,6 +1097,7 @@ function renderTimelinePlanCard(plan) {
             </span>
         </div>
         ${filterNotice}
+        ${packageNotice}
         <p style="font-size: 12px; color: #475569; margin: 0 0 8px;">
             📌 Đường găng (Critical Path): <strong style="color: #b91c1c;">${cpm.criticalPath.map(codeOf).join(" → ") || "Không có"}</strong>
         </p>
