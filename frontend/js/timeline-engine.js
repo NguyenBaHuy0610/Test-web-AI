@@ -2087,6 +2087,47 @@
             }
         }
 
+        // Payload cho RPC giao dịch aecpt_save_plan: hàng task đã chuẩn bị
+        // (không task_id/task_no, DB tự sinh) + phân công gắn theo task.
+        buildSavePlanPayload(eventPayload, taskInserts, assignmentInserts) {
+            const assignmentByTaskId = new Map(
+                (assignmentInserts || []).map(a => [a.task_id, a])
+            );
+            return {
+                event: {
+                    event_id: eventPayload.event_id,
+                    event_label: eventPayload.event_label,
+                    event_category: eventPayload.event_category,
+                    category_note: eventPayload.category_note,
+                    first_on_air_date: eventPayload.first_on_air_date,
+                    last_on_air_date: eventPayload.last_on_air_date,
+                    status: eventPayload.status,
+                    package: eventPayload.package || null,
+                    color: eventPayload.color || null
+                },
+                tasks: (taskInserts || []).map(row => {
+                    const a = assignmentByTaskId.get(row.task_id);
+                    return {
+                        task_title: row.task_title,
+                        task_type: row.task_type,
+                        submission_label: row.submission_label,
+                        description: row.description,
+                        on_air_date: row.on_air_date,
+                        on_air_time: row.on_air_time,
+                        on_air_at: row.on_air_at,
+                        package_deadline_date: row.package_deadline_date,
+                        package_deadline_time: row.package_deadline_time,
+                        package_deadline_at: row.package_deadline_at,
+                        assignment: a ? {
+                            member_id: a.member_id,
+                            backup_member_id: a.backup_member_id || null,
+                            role: a.role
+                        } : null
+                    };
+                })
+            };
+        }
+
         async savePlanToSupabase(plan) {
             const client = window.supabaseClient;
             if (!client) {
@@ -2156,36 +2197,22 @@
                 .eq("event_id", targetEventId)
                 .maybeSingle();
 
-            let eventError = null;
-            if (existingEvent) {
-                let currentCount = existingCount;
-                if (!isAdd) {
-                    const { count } = await client
-                        .from("tasks")
-                        .select("task_id", { count: "exact", head: true })
-                        .eq("event_id", targetEventId)
-                        .neq("is_cancelled", true);
-                    currentCount = count || 0;
-                }
-                const { error } = await client.from("events").update({
-                    n_tasks: currentCount + tasks.length,
-                    first_on_air_date: existingEvent.first_on_air_date || firstOnAir,
-                    last_on_air_date: existingEvent.last_on_air_date || lastOnAir,
-                    ...(planPackage ? { package: planPackage } : {})
-                }).eq("event_id", targetEventId);
-                eventError = error;
-            } else {
-                // Sự kiện mới do AI tạo: gán màu chưa dùng để phân biệt trên lịch.
-                if (window.EventColors) {
-                    const { data: colorRows } = await client.from("events").select("color");
-                    eventPayload.color = window.EventColors.suggest((colorRows || []).map(r => r.color));
-                }
-                const { error } = await client.from("events").upsert(eventPayload, { onConflict: "event_id" });
-                eventError = error;
+            // Chưa ghi events ở đây: đường RPC giao dịch (aecpt_save_plan)
+            // ghi cả events/tasks/assignments trong một giao dịch; chỉ khi
+            // RPC chưa được áp lên DB mới quay về đường ghi từng bước ở dưới.
+            let currentCount = existingCount;
+            if (existingEvent && !isAdd) {
+                const { count } = await client
+                    .from("tasks")
+                    .select("task_id", { count: "exact", head: true })
+                    .eq("event_id", targetEventId)
+                    .neq("is_cancelled", true);
+                currentCount = count || 0;
             }
-
-            if (eventError) {
-                console.warn("[TimelineEngine] Không thể lưu bảng events (có thể do quyền RLS):", eventError);
+            if (!existingEvent && window.EventColors) {
+                // Sự kiện mới do AI tạo: gán màu chưa dùng để phân biệt trên lịch.
+                const { data: colorRows } = await client.from("events").select("color");
+                eventPayload.color = window.EventColors.suggest((colorRows || []).map(r => r.color));
             }
 
             // 3. Tìm số task_no cao nhất hiện có
@@ -2266,6 +2293,58 @@
                     });
                 }
             });
+
+            // Đường ưu tiên: RPC giao dịch aecpt_save_plan (migration
+            // 20261213210000). Lỗi bất kỳ trong RPC rollback toàn bộ, không
+            // còn trạng thái lưu dở. RPC chưa tồn tại (chưa áp migration)
+            // thì quay về đường ghi từng bước phía dưới.
+            const rpcPayload = this.buildSavePlanPayload(eventPayload, taskInserts, assignmentInserts);
+            const { data: rpcResult, error: rpcError } = await client
+                .rpc("aecpt_save_plan", { p_payload: rpcPayload });
+            if (!rpcError && rpcResult) {
+                const realByNo = new Map((rpcResult.tasks || []).map(r => [r.task_no, r.task_id]));
+                tasks.forEach(t => {
+                    // task_no phía RPC tính lại từ max thật; khớp theo thứ tự
+                    const idx = tasks.indexOf(t);
+                    const row = (rpcResult.tasks || [])[idx];
+                    if (row) { t.db_task_id = row.task_id; t.db_task_no = row.task_no; }
+                });
+                return {
+                    ok: true,
+                    event_id: rpcResult.event_id,
+                    event_label: rpcResult.event_label,
+                    task_count: rpcResult.task_count,
+                    assigned_count: rpcResult.assigned_count,
+                    unassigned_count: rpcResult.unassigned_count,
+                    assignmentError: null,
+                    tasks: rpcResult.tasks
+                };
+            }
+            const rpcMissing = rpcError && (
+                rpcError.code === "PGRST202" || rpcError.code === "42883" ||
+                /could not find the function|function .* does not exist/i.test(rpcError.message || "")
+            );
+            if (rpcError && !rpcMissing) {
+                throw new Error(`Lỗi khi lưu kế hoạch (đã rollback, chưa ghi gì): ${rpcError.message}`);
+            }
+
+            // Đường cũ (RPC chưa áp): ghi events trước, tasks/assignments sau.
+            let eventError = null;
+            if (existingEvent) {
+                const { error } = await client.from("events").update({
+                    n_tasks: currentCount + tasks.length,
+                    first_on_air_date: existingEvent.first_on_air_date || firstOnAir,
+                    last_on_air_date: existingEvent.last_on_air_date || lastOnAir,
+                    ...(planPackage ? { package: planPackage } : {})
+                }).eq("event_id", targetEventId);
+                eventError = error;
+            } else {
+                const { error } = await client.from("events").upsert(eventPayload, { onConflict: "event_id" });
+                eventError = error;
+            }
+            if (eventError) {
+                console.warn("[TimelineEngine] Không thể lưu bảng events (có thể do quyền RLS):", eventError);
+            }
 
             // Trigger guard phía DB (aecpt_tasks_guard) LUÔN sinh lại
             // task_id dạng T_... khi INSERT, bỏ qua mã T### phía client.
