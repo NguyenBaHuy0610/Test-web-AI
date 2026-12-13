@@ -1780,7 +1780,7 @@
             if (isAdd && client) {
                 const { data: exData, error: exErr } = await client
                     .from("tasks")
-                    .select("task_id, task_no, task_title, on_air_at, on_air_date, package_deadline_at, description")
+                    .select("task_id, task_no, task_title, on_air_at, on_air_date, package_deadline_at, description, status")
                     .eq("event_id", eventData.event_id)
                     .neq("is_cancelled", true);
                 if (exErr) console.warn("[TimelineEngine] Không tải được task hiện có:", exErr);
@@ -1788,7 +1788,7 @@
                 if (existing.length) {
                     const { data: asData } = await client
                         .from("task_assignments")
-                        .select("task_id, member_id, assignment_state")
+                        .select("task_id, member_id, assignment_state, role, backup_member_id")
                         .in("task_id", existing.map(x => x.task_id));
                     assignRows = asData || [];
                 }
@@ -1821,7 +1821,14 @@
                     flags: live ? ["LIVE"] : [], is_existing: true,
                     assignee: as ? String(as.member_id) : null,
                     assignee_name: as ? (memberNameById.get(String(as.member_id)) || String(as.member_id)) : null,
-                    backup: null, backup_name: null
+                    // Giai đoạn 4: giữ người dự phòng + chức năng + trạng thái
+                    // thật để thẻ đề xuất sửa/cân tải áp dụng được lên DB và
+                    // không đề xuất đổi người cho task đang làm/đã xong.
+                    backup: as && as.backup_member_id ? String(as.backup_member_id) : null,
+                    backup_name: as && as.backup_member_id
+                        ? (memberNameById.get(String(as.backup_member_id)) || String(as.backup_member_id)) : null,
+                    assigned_role: as ? (as.role || null) : null,
+                    status: x.status || null
                 };
             });
 

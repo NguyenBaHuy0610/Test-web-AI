@@ -813,6 +813,224 @@ function tlEditDraftCell(cell, task, field) {
 }
 
 
+// --- Đề xuất sửa xung đột / cân tải lại (giai đoạn 4) ---
+// Thuật toán chỉ đề xuất, Leader xác nhận từng đề xuất mới ghi:
+// bản nháp thì sửa bản nháp (ghi DB khi bấm Xác nhận & Lưu), kế hoạch
+// xem lại thì ghi thẳng qua PlannerProposals.applyToDb (chặn Member ở
+// tầng ghi). Bỏ qua không ghi gì. Trạng thái từng đề xuất lưu trên plan
+// để tải lại trang vẫn giữ nguyên.
+function tlT(key, fallback, vars) {
+    let text = window.AppI18n?.t ? window.AppI18n.t(key, fallback) : fallback;
+    if (vars) {
+        Object.entries(vars).forEach(([k, v]) => {
+            text = text.replaceAll(`{${k}}`, String(v ?? ""));
+        });
+    }
+    return text;
+}
+function tlProposalChangeText(p) {
+    const c = p.change || {};
+    if (p.kind === "REBALANCE" || p.kind === "SWAP_PERSON") {
+        if (!c.from) return tlT("planner.proposals.assignTo", "Gán cho {to} (đang chưa có người)", { to: c.to_name || c.to });
+        return tlT("planner.proposals.changeAssignee", "Đổi người phụ trách: {from} → {to}", {
+            from: c.from_name || c.from, to: c.to_name || c.to
+        });
+    }
+    if (p.kind === "ADD_HELPER" && c.helper) {
+        return tlT("planner.proposals.addHelper", "Thêm {helper} làm người dự phòng/hỗ trợ cho {from}", {
+            helper: c.helper_name || c.helper, from: c.from_name || c.from
+        });
+    }
+    if (p.kind === "SHIFT_ON_AIR") {
+        return tlT("planner.proposals.shiftOnAir", "Dời on-air: {from} → {to}", {
+            from: tlFormatDraft(c.from_on_air), to: tlFormatDraft(c.to_on_air)
+        });
+    }
+    return p.detail || "";
+}
+function tlRefreshPlanRow(card, plan, taskId) {
+    const task = plan.tasks.find(t => String(t.id) === String(taskId));
+    const row = card.querySelector(`tr[data-task-row-id="${CSS.escape(String(taskId))}"]`);
+    if (!task || !row) return;
+    const assigneeCell = row.querySelector("td.tl-cell-assignee");
+    if (assigneeCell) {
+        const primary = task.assignee_name ||
+            tlT("planner.proposals.unassigned", "Chưa phân công");
+        const backup = task.backup_name
+            ? `<br><small class="tl-backup-note">(${escapeHTML(tlT("planner.proposals.backup", "Dự phòng"))}: ${escapeHTML(task.backup_name)})</small>`
+            : "";
+        assigneeCell.innerHTML = `${escapeHTML(primary)}${backup}`;
+    }
+    const onAirCell = row.querySelector("td.tl-cell-onair");
+    if (onAirCell) onAirCell.textContent = tlFormatDraft(task.on_air);
+    const deadlineCell = row.querySelector("td.tl-cell-deadline");
+    if (deadlineCell) deadlineCell.textContent = tlFormatDraft(task.deadline);
+}
+function mountPlannerProposals(card, plan) {
+    const slot = card.querySelector(".planner-proposals-slot");
+    if (!slot || !window.PlannerProposals) return;
+    if (!Array.isArray(plan.proposals)) {
+        try {
+            plan.proposals = window.PlannerProposals.buildProposals(
+                plan, window.TimelineEngine,
+                // Cân tải lại bật khi lập kế hoạch mới/thêm task; kế hoạch
+                // xem lại chỉ hiện gợi ý sửa xung đột/trễ hạn.
+                { rebalance: plan.mode !== "view" }
+            );
+        } catch (err) {
+            console.warn("[Dashboard] Không dựng được đề xuất planner:", err);
+            plan.proposals = [];
+        }
+    }
+    const proposals = plan.proposals;
+    if (!proposals.length) { slot.remove(); return; }
+    const isView = plan.mode === "view";
+
+    slot.innerHTML = `
+        <div class="planner-proposals">
+            <strong class="planner-proposals-title">${escapeHTML(tlT("planner.proposals.title", "Đề xuất sửa & cân tải"))} (${proposals.length})</strong>
+            <p class="planner-proposals-intro">${escapeHTML(isView
+                ? tlT("planner.proposals.introView", "Thuật toán chỉ đề xuất. Leader áp dụng từng đề xuất mới ghi vào dữ liệu; bỏ qua thì không ghi gì.")
+                : tlT("planner.proposals.introDraft", "Thuật toán chỉ đề xuất. Áp dụng từng đề xuất để sửa bản nháp; chỉ khi bấm Xác nhận & Lưu mới ghi vào dữ liệu. Bỏ qua thì không ghi gì."))}</p>
+            <p class="planner-proposals-member-note" hidden>${escapeHTML(tlT("planner.proposals.memberNote", "Bạn chỉ xem được các đề xuất này. Chỉ Leader mới áp dụng được."))}</p>
+            <div class="planner-proposal-list"></div>
+        </div>`;
+    const list = slot.querySelector(".planner-proposal-list");
+    const memberNote = slot.querySelector(".planner-proposals-member-note");
+
+    // Quyền áp dụng: Leader tài khoản, hoặc Leader của đúng sự kiện.
+    // Trong lúc chờ kiểm tra vai sự kiện, nút để vô hiệu; Member thì ẩn
+    // hẳn nút và hiện ghi chú chỉ-xem (tầng ghi vẫn chặn lại lần nữa).
+    let canApply = canCreateEvent();
+    const applyButtons = [];
+    const refreshPermissionUI = () => {
+        applyButtons.forEach(btn => {
+            const p = proposals.find(x => x.id === btn.dataset.proposalId);
+            const done = p && (p.state === "applied" || p.state === "dismissed");
+            btn.hidden = !canApply;
+            btn.disabled = done || !canApply;
+        });
+        memberNote.hidden = canApply;
+    };
+    if (!canApply && plan.event?.event_id && state.currentUser?.memberId && window.supabaseClient) {
+        window.PlannerProposals.resolveEventRole(
+            window.supabaseClient, plan.event.event_id, state.currentUser.memberId
+        ).then(eventRole => {
+            canApply = window.PlannerProposals.canApplyProposals({
+                accountRole: state.currentUser?.role, eventRole
+            });
+            refreshPermissionUI();
+        }).catch(err => {
+            console.warn("[Dashboard] Không kiểm tra được vai Leader của sự kiện:", err);
+            refreshPermissionUI();
+        });
+    }
+
+    proposals.forEach(p => {
+        const item = document.createElement("div");
+        item.className = "planner-proposal-card";
+        item.dataset.proposalId = p.id;
+        const kindLabel = tlT(`planner.proposals.kind.${p.kind}`, p.kind);
+        const changeText = tlProposalChangeText(p);
+        item.innerHTML = `
+            <div class="planner-proposal-head">
+                <span class="planner-proposal-kind">${escapeHTML(kindLabel)}</span>
+                <strong>${escapeHTML(p.task_code || "")} · ${escapeHTML(p.task_name || "")}</strong>
+                ${p.actionable ? "" : `<span class="planner-proposal-advisory">${escapeHTML(tlT("planner.proposals.advisory", "Cần xử lý tay"))}</span>`}
+            </div>
+            ${changeText ? `<p class="planner-proposal-change">${escapeHTML(changeText)}</p>` : ""}
+            ${p.detail && p.detail !== changeText ? `<p class="planner-proposal-detail">${escapeHTML(p.detail)}</p>` : ""}
+            <div class="planner-proposal-actions">
+                ${p.actionable ? `<button type="button" class="btn-proposal-apply" data-proposal-id="${escapeHTML(p.id)}">${escapeHTML(tlT("planner.proposals.apply", "Áp dụng"))}</button>` : ""}
+                <button type="button" class="btn-proposal-dismiss" data-proposal-id="${escapeHTML(p.id)}">${escapeHTML(tlT("planner.proposals.dismiss", "Bỏ qua"))}</button>
+                <span class="planner-proposal-status" role="status"></span>
+            </div>`;
+        list.append(item);
+        const status = item.querySelector(".planner-proposal-status");
+        const applyBtn = item.querySelector(".btn-proposal-apply");
+        const dismissBtn = item.querySelector(".btn-proposal-dismiss");
+        if (applyBtn) applyButtons.push(applyBtn);
+
+        const renderState = () => {
+            item.classList.toggle("is-applied", p.state === "applied");
+            item.classList.toggle("is-dismissed", p.state === "dismissed");
+            if (applyBtn) applyBtn.disabled = !canApply ||
+                p.state === "applied" || p.state === "dismissed";
+            if (dismissBtn) dismissBtn.disabled =
+                p.state === "applied" || p.state === "dismissed";
+            status.textContent = p.state === "applied"
+                ? tlT("planner.proposals.applied", "Đã áp dụng")
+                : p.state === "dismissed"
+                    ? tlT("planner.proposals.dismissed", "Đã bỏ qua")
+                    : (p.error
+                        ? tlT("planner.proposals.error", "Không áp dụng được: {message}", { message: p.error })
+                        : "");
+            status.classList.toggle("is-error", Boolean(p.error) && p.state !== "applied");
+        };
+        renderState();
+
+        dismissBtn.addEventListener("click", () => {
+            // Bỏ qua: chỉ đổi trạng thái hiển thị, không ghi dữ liệu.
+            window.PlannerProposals.dismissProposal(p);
+            p.state = "dismissed";
+            p.error = null;
+            renderState();
+            if (!isView) { savePendingTimelinePlan(); persistCurrentConversation(); }
+        });
+
+        applyBtn?.addEventListener("click", async () => {
+            if (!canApply) return;
+            applyBtn.disabled = true;
+            dismissBtn.disabled = true;
+            status.textContent = tlT("planner.proposals.applying", "Đang áp dụng...");
+            status.classList.remove("is-error");
+            try {
+                if (isView) {
+                    await window.PlannerProposals.applyToDb(
+                        window.supabaseClient, p, {
+                            accountRole: state.currentUser?.role,
+                            memberId: state.currentUser?.memberId,
+                            eventId: plan.event?.event_id || null
+                        });
+                    // Đồng bộ bản hiển thị với thay đổi vừa ghi.
+                    const task = plan.tasks.find(t => String(t.id) === String(p.task_id));
+                    const c = p.change || {};
+                    if (task) {
+                        if (p.kind === "SWAP_PERSON") {
+                            task.assignee = c.to; task.assignee_name = c.to_name;
+                            task.backup = c.from; task.backup_name = c.from_name;
+                        } else if (p.kind === "REBALANCE") {
+                            task.assignee = c.to; task.assignee_name = c.to_name;
+                            if (String(task.backup || "") === c.to) {
+                                task.backup = null; task.backup_name = null;
+                            }
+                        } else if (p.kind === "ADD_HELPER") {
+                            task.backup = c.helper; task.backup_name = c.helper_name;
+                        } else if (p.kind === "SHIFT_ON_AIR") {
+                            task.on_air = new Date(c.to_on_air);
+                            if (c.to_deadline) task.deadline = new Date(c.to_deadline);
+                        }
+                    }
+                } else {
+                    window.PlannerProposals.applyToDraft(plan, p);
+                }
+                p.state = "applied";
+                p.error = null;
+                tlRefreshPlanRow(card, plan, p.task_id);
+                if (!isView) { savePendingTimelinePlan(); persistCurrentConversation(); }
+            } catch (err) {
+                // Lỗi ghi hiện rõ ngay trên thẻ đề xuất, không nuốt lỗi và
+                // không đánh dấu đã áp dụng; Leader sửa rồi bấm lại được.
+                console.error("[Dashboard] Không áp dụng được đề xuất:", err);
+                p.error = err.message || String(err);
+                if (!isView) { savePendingTimelinePlan(); persistCurrentConversation(); }
+            }
+            renderState();
+        });
+    });
+    refreshPermissionUI();
+}
+
 function renderTimelinePlanCard(plan) {
     const { event, tasks, cpm } = plan;
     const codeOf = id => (plan.codeById && plan.codeById[id]) || id;
@@ -839,16 +1057,17 @@ function renderTimelinePlanCard(plan) {
         const depNote = isNew && depCodes.length ? `<br><small style="color:#64748b;">Làm sau ${depCodes.join(", ")}</small>` : "";
         const editable = !isSavedPlan && tlIsEditableTask(t, plan.mode);
         const editAttrs = field => editable
-            ? ` class="tl-editable" data-field="${field}" data-task-id="${escapeHTML(t.id)}" title="Bấm đúp để sửa"`
+            ? ` data-field="${field}" data-task-id="${escapeHTML(t.id)}" title="Bấm đúp để sửa"`
             : "";
+        const editClass = editable ? " tl-editable" : "";
 
-        return `<tr${isNew ? ' style="background:rgba(34,197,94,0.10);"' : ""}>
+        return `<tr data-task-row-id="${escapeHTML(t.id)}"${isNew ? ' style="background:rgba(34,197,94,0.10);"' : ""}>
             <td><strong>${t.code || t.id}</strong></td>
-            <td${editAttrs("name")}><strong>${escapeHTML(t.name)}</strong>${newBadge}${depNote}</td>
+            <td class="tl-cell-name${editClass}"${editAttrs("name")}><strong>${escapeHTML(t.name)}</strong>${newBadge}${depNote}</td>
             <td>${t.duration}h</td>
-            <td${editAttrs("assignee")}>${primary}${backup}</td>
-            <td>${onAirStr}</td>
-            <td${editable && !t.is_live ? editAttrs("deadline") : ""}>${draftStr}</td>
+            <td class="tl-cell-assignee${editClass}"${editAttrs("assignee")}>${primary}${backup}</td>
+            <td class="tl-cell-onair">${onAirStr}</td>
+            <td class="tl-cell-deadline${editable && !t.is_live ? editClass : ""}"${editable && !t.is_live ? editAttrs("deadline") : ""}>${draftStr}</td>
             <td>${fbStr}</td>
             <td>${badge}</td>
         </tr>`;
@@ -889,6 +1108,7 @@ function renderTimelinePlanCard(plan) {
                 </tbody>
             </table>
         </div>
+        <div class="planner-proposals-slot"></div>
         <div style="margin-top: 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
             <button type="button" class="btn-confirm-save">
                 <i data-lucide="database" style="width: 14px; height: 14px;"></i>
@@ -937,6 +1157,7 @@ function renderTimelinePlanCard(plan) {
     });
     if (isViewPlan) {
         saveBtn.closest("div").remove();
+        mountPlannerProposals(card, plan);
         return card;
     }
     if (isSavedPlan) {
@@ -954,9 +1175,11 @@ function renderTimelinePlanCard(plan) {
             statusMsg.textContent = `Đã lưu vào sự kiện ${plan.saved.event_id} với ${plan.saved.task_count} công việc${plan.saved.unassigned_count ? ` (${plan.saved.unassigned_count} chưa có người phụ trách)` : ""}.`;
         }
         initializeIcons();
+        card.querySelector(".planner-proposals-slot")?.remove();
         return card;
     }
 
+    mountPlannerProposals(card, plan);
     saveBtn.addEventListener("click", async () => {
         saveBtn.disabled = true;
         saveBtn.innerHTML = `<i data-lucide="loader" style="width: 14px; height: 14px;"></i> Đang lưu vào Supabase...`;

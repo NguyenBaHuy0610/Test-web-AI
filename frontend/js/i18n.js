@@ -1044,7 +1044,30 @@
     const keyedTranslations = {
         "tasks.filters.button": { vi: "Bộ lọc", en: "Filters" },
         "tasks.filters.responsibleGroup": { vi: "Nhóm phụ trách", en: "Responsible group" },
-        "tasks.filters.allGroups": { vi: "Tất cả nhóm", en: "All groups" }
+        "tasks.filters.allGroups": { vi: "Tất cả nhóm", en: "All groups" },
+        "planner.proposals.title": { vi: "Đề xuất sửa & cân tải", en: "Repair & rebalance proposals" },
+        "planner.proposals.introDraft": { vi: "Thuật toán chỉ đề xuất. Áp dụng từng đề xuất để sửa bản nháp; chỉ khi bấm Xác nhận & Lưu mới ghi vào dữ liệu. Bỏ qua thì không ghi gì.", en: "The algorithm only proposes. Apply each proposal to edit the draft; nothing is saved until you press Confirm & Save. Dismissing writes nothing." },
+        "planner.proposals.introView": { vi: "Thuật toán chỉ đề xuất. Leader áp dụng từng đề xuất mới ghi vào dữ liệu; bỏ qua thì không ghi gì.", en: "The algorithm only proposes. Only when a Leader applies a proposal is it saved; dismissing writes nothing." },
+        "planner.proposals.memberNote": { vi: "Bạn chỉ xem được các đề xuất này. Chỉ Leader mới áp dụng được.", en: "You can only view these proposals. Only a Leader can apply them." },
+        "planner.proposals.apply": { vi: "Áp dụng", en: "Apply" },
+        "planner.proposals.dismiss": { vi: "Bỏ qua", en: "Dismiss" },
+        "planner.proposals.applied": { vi: "Đã áp dụng", en: "Applied" },
+        "planner.proposals.dismissed": { vi: "Đã bỏ qua", en: "Dismissed" },
+        "planner.proposals.applying": { vi: "Đang áp dụng...", en: "Applying..." },
+        "planner.proposals.advisory": { vi: "Cần xử lý tay", en: "Needs manual handling" },
+        "planner.proposals.kind.REBALANCE": { vi: "Cân tải lại", en: "Rebalance" },
+        "planner.proposals.kind.SWAP_PERSON": { vi: "Đổi sang người dự phòng", en: "Switch to backup person" },
+        "planner.proposals.kind.ADD_HELPER": { vi: "Thêm người hỗ trợ", en: "Add a helper" },
+        "planner.proposals.kind.SHIFT_ON_AIR": { vi: "Dời giờ on-air", en: "Shift on-air time" },
+        "planner.proposals.kind.FREE_UP_PERSON": { vi: "Giải phóng bớt việc", en: "Free up workload" },
+        "planner.proposals.kind.RELAX_DEP": { vi: "Xem lại phụ thuộc", en: "Review dependency" },
+        "planner.proposals.changeAssignee": { vi: "Đổi người phụ trách: {from} → {to}", en: "Change assignee: {from} → {to}" },
+        "planner.proposals.assignTo": { vi: "Gán cho {to} (đang chưa có người)", en: "Assign to {to} (currently unassigned)" },
+        "planner.proposals.addHelper": { vi: "Thêm {helper} làm người dự phòng/hỗ trợ cho {from}", en: "Add {helper} as backup/helper for {from}" },
+        "planner.proposals.shiftOnAir": { vi: "Dời on-air: {from} → {to}", en: "Shift on-air: {from} → {to}" },
+        "planner.proposals.unassigned": { vi: "Chưa phân công", en: "Unassigned" },
+        "planner.proposals.backup": { vi: "Dự phòng", en: "Backup" },
+        "planner.proposals.error": { vi: "Không áp dụng được: {message}", en: "Could not apply: {message}" }
     };
 
     const textSources = new WeakMap();

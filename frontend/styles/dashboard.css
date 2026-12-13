@@ -1948,3 +1948,144 @@ body:has(.chat-panel) .ace-chatbot-widget {
 .attachment-chip-remove:hover {
     color: var(--text-primary);
 }
+
+/* =========================================
+   PLANNER PROPOSALS (giai đoạn 4)
+   Thẻ đề xuất sửa/cân tải trong thẻ kế hoạch:
+   thuật toán đề xuất, Leader xác nhận mới ghi.
+========================================= */
+
+.planner-proposals {
+    margin-top: 12px;
+    border-top: 1px dashed var(--border);
+    padding-top: 10px;
+}
+
+.planner-proposals-title {
+    color: var(--primary-dark, var(--text-primary));
+    font-size: 13.5px;
+}
+
+.planner-proposals-intro,
+.planner-proposals-member-note {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin: 4px 0 8px;
+}
+
+.planner-proposal-list {
+    display: grid;
+    gap: 8px;
+}
+
+.planner-proposal-card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-soft, 8px);
+    padding: 9px 11px;
+    background: var(--surface-secondary, transparent);
+}
+
+.planner-proposal-card.is-applied {
+    border-color: var(--palette-color-059669, #059669);
+    opacity: 0.85;
+}
+
+.planner-proposal-card.is-dismissed {
+    opacity: 0.55;
+}
+
+.planner-proposal-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+    color: var(--text-primary);
+}
+
+.planner-proposal-kind {
+    background: var(--palette-color-fcf0f6, #fcf0f6);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.planner-proposal-advisory {
+    color: var(--danger, #dc2626);
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.planner-proposal-change {
+    font-size: 12.5px;
+    color: var(--text-primary);
+    margin: 5px 0 0;
+    overflow-wrap: anywhere;
+}
+
+.planner-proposal-detail {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin: 3px 0 0;
+    overflow-wrap: anywhere;
+}
+
+.planner-proposal-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+}
+
+.btn-proposal-apply,
+.btn-proposal-dismiss {
+    padding: 6px 14px;
+    border-radius: var(--radius-soft, 8px);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--palette-color-ffffff, #fff);
+    color: var(--text-primary);
+}
+
+.btn-proposal-apply {
+    background: var(--palette-color-059669, #059669);
+    border-color: transparent;
+    color: var(--palette-color-ffffff, #fff);
+}
+
+.btn-proposal-apply:disabled,
+.btn-proposal-dismiss:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.planner-proposal-status {
+    font-size: 12px;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+
+.planner-proposal-status.is-error {
+    color: var(--danger, #dc2626);
+    font-weight: 600;
+}
+
+.tl-backup-note {
+    color: var(--text-muted);
+}
+
+@media (max-width: 480px) {
+    .planner-proposal-actions .btn-proposal-apply,
+    .planner-proposal-actions .btn-proposal-dismiss {
+        flex: 1 1 auto;
+        min-height: 38px;
+    }
+}
