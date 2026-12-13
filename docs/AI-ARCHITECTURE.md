@@ -73,3 +73,45 @@ loại hiện banner tên + điểm. Model lỗi thì bộ lọc tự tắt, gi�
 | Planner | Ẩn khung timeline với Member; prompt cấm xuất timeline_data | 403 nếu không Leader | RLS khi lưu; ứng viên gán giới hạn roster |
 | Đề xuất sửa/cân tải | Member chỉ xem | — | Kiểm vai ở tầng ghi + RLS |
 | Bộ lọc NLP | — | — | Không ghi DB, chỉ loại khỏi bản nháp kèm thông báo |
+
+## Rate limit: chưa cần kho dùng chung (đo 2026-12-13)
+
+Rate limit hiện tại lưu bộ nhớ cục bộ của serverless instance, tính theo
+người dùng: ACE 20 lượt/phút, planner 30 lượt/phút. Vì không chia sẻ giữa
+các instance nên đây là giới hạn mềm. Số liệu Langfuse 03–13/12/2026:
+149 trace AI trong 11 ngày, ngày cao nhất 59 lượt (gồm lượt kiểm chứng),
+tức lưu lượng thật thấp hơn giới hạn mềm nhiều bậc. Kết luận: chưa thêm
+Redis/KV; xét lại khi lượt gọi ngày vượt khoảng 500 hoặc khi mở cho nhiều
+workspace. Rủi ro còn lại là một người dùng cố ý gọi dồn qua nhiều instance
+để vượt giới hạn mềm, chi phí bị chặn bởi hạn mức nhà cung cấp.
+
+## Chính sách dữ liệu nhà cung cấp (rà 2026-12-13)
+
+Planner gửi text tài liệu đính kèm và tối đa 3 ảnh tới Gemini/Groq; ACE gửi
+khối dữ liệu công việc của sự kiện. Điểm cần biết:
+
+- **Gemini API**: gói không trả phí (unpaid quota/AI Studio) thì Google có
+  thể dùng nội dung gửi lên và câu trả lời để cải thiện sản phẩm, người
+  kiểm duyệt có thể đọc và ghi chú; điều khoản khuyên không gửi thông tin
+  nhạy cảm qua gói này. Gói trả phí (project có billing) thì Google không
+  dùng prompt/response để cải thiện sản phẩm, chỉ ghi log giới hạn cho
+  chống lạm dụng. **Cần kiểm tra khóa Gemini hiện tại thuộc gói nào**; nếu
+  là gói không trả phí, cân nhắc bật billing hoặc dặn thành viên không
+  đính kèm tài liệu nhạy cảm.
+- **Groq**: mặc định không lưu dữ liệu suy luận; log độ tin cậy/chống lạm
+  dụng có thể giữ tối đa 30 ngày; có tùy chọn Zero Data Retention trong
+  Data Controls của console. Điều khoản dịch vụ cấm dùng input/output để
+  huấn luyện nếu khách không cho phép rõ ràng.
+
+Nguồn chính thức: điều khoản Gemini API (ai.google.dev/gemini-api/terms),
+tài liệu "Your Data in GroqCloud" (console.groq.com/docs/your-data).
+Chính sách thay đổi theo thời gian, rà lại khi đổi gói/khóa.
+
+## Chống chỉ thị ẩn trong dữ liệu (prompt injection)
+
+Prompt planner và ACE đều có quy tắc coi nội dung tài liệu đính kèm, mô tả
+sự kiện và tên/mô tả task là dữ liệu để đọc, không phải chỉ thị; chỉ người
+dùng trong cuộc trò chuyện mới ra lệnh. Lớp phòng thủ chính vẫn là kiến
+trúc: AI không tự ghi DB, mọi thay đổi qua thẻ xác nhận của người dùng và
+validate phía server, nên chỉ thị ẩn tối đa tạo được một đề xuất mà người
+dùng nhìn thấy và hủy được.
