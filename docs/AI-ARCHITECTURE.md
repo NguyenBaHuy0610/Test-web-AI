@@ -11,15 +11,19 @@ Cập nhật 2026-12-13. Ba đường AI: ACE chat, planner timeline, bộ lọc
 - Mọi lần gọi LLM đều ghi trace Langfuse (provider, model, outcome, token,
   độ trễ từng attempt); system prompt chỉ ghi độ dài.
 
-## Vì sao hai đường LLM ngược thứ tự model
+## Thứ tự model: cả hai đường Groq trước, Gemini dự phòng
 
-Đây là chủ đích, không phải thiếu nhất quán:
+Từ 2026-12-13 cả hai đường đều Groq trước. Lý do chính là chính sách dữ
+liệu: khóa Gemini hiện tại thuộc gói miễn phí, nội dung gửi lên có thể
+được Google dùng cải thiện sản phẩm và người kiểm duyệt có thể đọc; Groq
+mặc định không lưu dữ liệu suy luận. Gemini chỉ còn dự phòng khi Groq lỗi,
+và đi thẳng khi planner có ảnh cần vision.
 
-- **ACE chat: Gemini trước, Groq dự phòng.** Hội thoại cần độ trễ thấp và
-  câu trả lời ngắn (maxTokens 700). Gemini được đúng một attempt với trần
-  `ACE_GEMINI_FIRST_TIMEOUT_MS` (live 6 giây) để không treo trải nghiệm chat;
-  lỗi hoặc quá trần thì Groq `openai/gpt-oss-120b` → `openai/gpt-oss-20b`
-  trả lời; Groq cũng lỗi mới quay lại các model Gemini còn lại.
+- **ACE chat: Groq trước, Gemini dự phòng.** Groq
+  `openai/gpt-oss-120b` → `openai/gpt-oss-20b` trả lời trước (maxTokens
+  700); Groq lỗi mới thử lần lượt các model Gemini, mỗi attempt trần
+  `ACE_GEMINI_REST_TIMEOUT_MS` (mặc định 20 giây).
+  `ACE_GEMINI_FIRST_TIMEOUT_MS` giữ để tương thích ngược, không còn dùng.
 - **Planner timeline: Groq trước, Gemini dự phòng.** Kế hoạch dài
   (maxTokens 6.000, JSON nhiều task) hợp với Groq về tốc độ sinh token và
   hạn mức; Gemini là dự phòng khi Groq lỗi. Riêng khi có ảnh đính kèm thì
@@ -28,8 +32,8 @@ Cập nhật 2026-12-13. Ba đường AI: ACE chat, planner timeline, bộ lọc
 Đo từ Langfuse 03–13/12/2026 (125 trace ace-chat, gồm cả lượt kiểm chứng):
 p50 3,1s, p90 19,3s, p95 23,2s, max 74,8s; 106 lượt Groq trả lời, 6 lượt
 Gemini, 13 lượt không provider nào trả lời được. Tức attempt Gemini đầu
-thường xuyên không thành công và fallback là đường chính, đuôi dài nằm ở
-chuỗi fallback nhiều attempt. Khuyến nghị theo dõi tiếp; chưa đặt trần cứng
+thường xuyên không thành công và fallback vốn là đường chính; đây là số
+liệu ủng hộ việc chuyển ACE sang Groq trước ngày 13/12. Chưa đặt trần cứng
 toàn chuỗi vì cắt sớm sẽ đổi lỗi chậm thành lỗi hẳn ở các lượt hiện vẫn
 trả lời được sau 20 giây (12/125 lượt).
 
@@ -95,9 +99,10 @@ khối dữ liệu công việc của sự kiện. Điểm cần biết:
   kiểm duyệt có thể đọc và ghi chú; điều khoản khuyên không gửi thông tin
   nhạy cảm qua gói này. Gói trả phí (project có billing) thì Google không
   dùng prompt/response để cải thiện sản phẩm, chỉ ghi log giới hạn cho
-  chống lạm dụng. **Cần kiểm tra khóa Gemini hiện tại thuộc gói nào**; nếu
-  là gói không trả phí, cân nhắc bật billing hoặc dặn thành viên không
-  đính kèm tài liệu nhạy cảm.
+  chống lạm dụng. **Đã xác nhận 2026-12-13: khóa Gemini hiện tại thuộc
+  gói miễn phí.** Vì vậy ACE và planner đều đi Groq trước, Gemini chỉ dự
+  phòng và xem ảnh; thành viên vẫn nên tránh đính kèm tài liệu nhạy cảm
+  khi dùng tính năng ảnh, hoặc cân nhắc bật billing.
 - **Groq**: mặc định không lưu dữ liệu suy luận; log độ tin cậy/chống lạm
   dụng có thể giữ tối đa 30 ngày; có tùy chọn Zero Data Retention trong
   Data Controls của console. Điều khoản dịch vụ cấm dùng input/output để

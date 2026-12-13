@@ -1,5 +1,5 @@
 // Logic AI phía server (dùng cho Vercel: api/*.js và server local: server/server.js).
-//  - Chatbot ACE (mọi người dùng)      -> Gemini chính, Groq dự phòng
+//  - Chatbot ACE (mọi người dùng)      -> Groq chính, Gemini dự phòng
 //  - Tạo timeline sự kiện (Trưởng nhóm) -> Groq chính, Gemini dự phòng
 //  - ACE đọc thông tin sự kiện đang diễn ra + công việc thật của người dùng qua Supabase bằng chính token của họ (RLS vẫn áp dụng)
 // API key AI chỉ nằm ở server, không bao giờ gửi ra trình duyệt.
@@ -747,7 +747,7 @@ function toErrorResult(error, label) {
   return { status, body: { error: error.status ? error.message : "AI gặp lỗi, vui lòng thử lại." } };
 }
 
-// ACE chatbot -> Gemini (dự phòng Groq)
+// ACE chatbot -> Groq (dự phòng Gemini)
 // body: { messages: [{role, content}], context: { name, role, page } }
 async function handleAceChat({ authHeader, body, env }) {
   try {
@@ -788,30 +788,26 @@ async function handleAceChat({ authHeader, body, env }) {
           const system = buildSystemPrompt(body?.context, taskContext);
 
           let aiResult;
-          // Gemini quá tải ("high demand") từng làm ACE chờ 44 giây vì thử
-          // lần lượt 4 model. Nay ACE chỉ thử 1 model Gemini đầu tiên với
-          // giới hạn 15 giây, lỗi thì qua Groq ngay; Groq cũng lỗi mới quay
-          // lại các model Gemini còn lại (mỗi model tối đa 20 giây).
-          const firstTimeoutMs = Number(env.ACE_GEMINI_FIRST_TIMEOUT_MS) || 15000;
-          const restTimeoutMs = Number(env.ACE_GEMINI_REST_TIMEOUT_MS) || 20000;
+          // Groq đi trước (2026-12-13): khóa Gemini thuộc gói miễn phí, nội
+          // dung gửi lên có thể được dùng cải thiện sản phẩm và người kiểm
+          // duyệt có thể đọc; Groq mặc định không lưu dữ liệu suy luận.
+          // Trace 03-13/12 cho thấy Groq vốn trả lời 106/125 lượt ACE, nên
+          // đổi thứ tự cũng bỏ được chờ attempt Gemini đầu thường lỗi.
+          // Gemini chỉ còn là dự phòng khi Groq lỗi, thử lần lượt các model
+          // với trần mỗi attempt ACE_GEMINI_REST_TIMEOUT_MS (mặc định 20s);
+          // ACE_GEMINI_FIRST_TIMEOUT_MS giữ để tương thích ngược, không dùng.
+          const geminiTimeoutMs = Number(env.ACE_GEMINI_REST_TIMEOUT_MS) || 20000;
           try {
-            aiResult = await callGemini(messages, system, env, {
-              preferred: env.GEMINI_ACE_MODEL, maxAttempts: 1, attemptTimeoutMs: firstTimeoutMs
-            });
-          } catch (geminiError) {
-            console.error("[ACE] Gemini lỗi:", geminiError.message);
+            aiResult = await callGroq(messages, system, env, { temperature: 0.4, maxTokens: 700, key: env.GROQ_ACE_API_KEY || env.GROQ_API_KEY });
+          } catch (groqError) {
+            console.error("[ACE] Groq lỗi:", groqError.message);
             try {
-              aiResult = await callGroq(messages, system, env, { temperature: 0.4, maxTokens: 700, key: env.GROQ_ACE_API_KEY || env.GROQ_API_KEY });
-            } catch (groqError) {
-              console.error("[ACE] Groq dự phòng lỗi:", groqError.message);
-              try {
-                aiResult = await callGemini(messages, system, env, {
-                  preferred: env.GEMINI_ACE_MODEL, startIndex: 1, attemptTimeoutMs: restTimeoutMs
-                });
-              } catch (restError) {
-                console.error("[ACE] Gemini còn lại lỗi:", restError.message);
-                throw bad(503, "ACE tạm thời chưa kết nối được AI. Vui lòng thử lại sau.");
-              }
+              aiResult = await callGemini(messages, system, env, {
+                preferred: env.GEMINI_ACE_MODEL, attemptTimeoutMs: geminiTimeoutMs
+              });
+            } catch (geminiError) {
+              console.error("[ACE] Gemini dự phòng lỗi:", geminiError.message);
+              throw bad(503, "ACE tạm thời chưa kết nối được AI. Vui lòng thử lại sau.");
             }
           }
           const reply = aiResult.text;
@@ -858,7 +854,7 @@ async function handleAceChat({ authHeader, body, env }) {
 }
 
 // Khung "Trợ lý AI lập timeline" ở Dashboard: CHỈ Trưởng nhóm. Groq chính, Gemini dự phòng.
-// (Thành viên dùng ACE chạy bằng Gemini; giao diện cũng ẩn khung này với thành viên.)
+// (Thành viên dùng ACE chạy Groq chính; giao diện cũng ẩn khung này với thành viên.)
 // body: { system: "chỉ dẫn + dữ liệu sự kiện do trang dashboard dựng", messages: [{role, content}] }
 // Đánh giá + validate schema câu trả lời timeline phía server (giai đoạn 3
 // phân tích AI 2026-12-13): nhận diện khối timeline_data như frontend

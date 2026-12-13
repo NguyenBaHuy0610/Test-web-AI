@@ -39,6 +39,7 @@ if (scenario === "timeout") { process.env.AI_FETCH_TIMEOUT_MS = "150"; process.e
 // --- Giả lập fetch cho Supabase/Gemini/Groq (OTLP dùng http thật, không qua fetch) ---
 const realFetch = globalThis.fetch;
 let geminiMode = "success";
+let groqMode = "success";
 globalThis.fetch = async (url, options = {}) => {
   const u = String(url);
   const json = (status, obj) =>
@@ -76,11 +77,14 @@ globalThis.fetch = async (url, options = {}) => {
     });
   }
   if (u.includes("api.groq.com")) {
+    if (groqMode === "down") {
+      return json(503, { error: { message: "Groq unavailable" } });
+    }
     const payload = JSON.parse(options.body || "{}");
     const sysText = (payload.messages || []).map((m) => m.content || "").join(" ");
     const content = sysText.includes("Bạn là trợ lý lập timeline.")
       ? "Đã lập timeline cho sự kiện.\n```timeline_data\n{\"mode\":\"create\",\"plan_start\":\"2026-12-04 07:00:00\",\"event_start\":\"2026-12-10 09:00:00\",\"event_end\":\"2026-12-10 17:00:00\",\"tasks\":[{\"id\":\"t1\",\"name\":\"Banner\",\"duration\":24,\"roles\":[\"design\"],\"depends_on\":[],\"complexity\":1,\"start\":\"creation\",\"on_air\":\"2026-12-09 09:00:00\"},{\"id\":\"t2\",\"name\":\"Bài recap\",\"duration\":12,\"roles\":[\"content\"],\"depends_on\":[\"t1\"],\"complexity\":2,\"start\":\"event\"}]}\n```"
-      : "Timeline mẫu: 1. Banner (Designer), hạn 2026-12-10.";
+      : "Đã ghi nhận, tôi sẽ cập nhật tiến độ task Banner lên 50%.\n```ace_action\n{\"type\":\"update_progress\",\"task_id\":\"T_1\",\"progress\":50}\n```";
     return json(200, {
       choices: [{ message: { content } }],
       usage: { prompt_tokens: 200, completion_tokens: 80, total_tokens: 280 },
@@ -103,7 +107,7 @@ const otlpBody = () => otlpRequests.map((r) => r.body).join("");
 const expectedAuth = "Basic " + Buffer.from("pk-lf-test:sk-lf-test-secret").toString("base64");
 
 if (scenario === "main") {
-  // 1. ACE: Gemini thành công + ace_action hợp lệ
+  // 1. ACE: Groq đi trước thành công + ace_action hợp lệ (2026-12-13)
   const r1 = await handleAceChat({
     authHeader: "Bearer user-1",
     body: { messages: [{ role: "user", content: "Cập nhật task Banner lên 50%" }], context: { name: "Anh", role: "leader", page: "dashboard" } },
@@ -114,9 +118,10 @@ if (scenario === "main") {
   check("OTLP có request", otlpRequests.length > 0);
   check("OTLP đúng auth", otlpRequests.every((r) => r.auth === expectedAuth));
   check("OTLP chứa trace ace-chat", otlpBody().includes("ace-chat"));
-  check("OTLP chứa model gemini-3.8-flash", otlpBody().includes("gemini-3.8-flash"));
+  check("OTLP chứa model Groq openai/gpt-oss-120b", otlpBody().includes("openai/gpt-oss-120b"));
+  check("OTLP không chứa attempt Gemini khi Groq thành công", !otlpBody().includes("gemini-3.8-flash"));
   check("OTLP chứa actionType update_progress", otlpBody().includes("update_progress"));
-  check("OTLP chứa usage input=120 output=40", otlpBody().includes("120") && otlpBody().includes("40"));
+  check("OTLP chứa usage input=200 output=80", otlpBody().includes("200") && otlpBody().includes("80"));
   check("OTLP chứa actionOutcome valid", otlpBody().includes("valid"));
   check("OTLP không chứa secret key Langfuse", !otlpBody().includes("sk-lf-test-secret"));
   check("OTLP không chứa Gemini key", !otlpBody().includes("test-gemini-key"));
@@ -130,20 +135,22 @@ if (scenario === "main") {
   });
   check("ACE theo sự kiện đang chọn EVT2: action T_1 bị từ chối", r1b.status === 200 && r1b.body.action === null && r1b.body.reply.includes("Không thực hiện được"));
 
-  // 2. ACE: Gemini sập hết -> Groq dự phòng
-  geminiMode = "down";
+  // 2. ACE: Groq sập -> Gemini dự phòng
+  groqMode = "down";
+  geminiMode = "success";
   const before = otlpRequests.length;
   const r2 = await handleAceChat({
     authHeader: "Bearer user-2",
     body: { messages: [{ role: "user", content: "Xin chào ACE" }], context: {} },
     env: process.env,
   });
-  check("ACE fallback Groq 200", r2.status === 200 && r2.body.reply.includes("Timeline mẫu"));
+  check("ACE fallback Gemini 200", r2.status === 200 && r2.body.action?.type === "update_progress");
   const newBody = otlpRequests.slice(before).map((r) => r.body).join("");
-  check("OTLP fallback chứa model Groq", newBody.includes("openai/gpt-oss-120b"));
-  check("OTLP fallback chứa lần thử Gemini lỗi", newBody.includes("gemini-3.8-flash"));
+  check("OTLP fallback chứa lần thử Groq lỗi", newBody.includes("openai/gpt-oss-120b"));
+  check("OTLP fallback chứa model Gemini dự phòng", newBody.includes("gemini-3.8-flash"));
 
   // 3. Timeline: Groq chính
+  groqMode = "success";
   geminiMode = "success";
   const r3 = await handleTimelineChat({
     authHeader: "Bearer user-3",
@@ -199,6 +206,9 @@ if (scenario === "localenv") {
 }
 
 if (scenario === "timeout") {
+  // Groq sập, Gemini dự phòng treo: trần attempt phải cắt và ACE trả 503
+  // trong thời gian hữu hạn thay vì treo theo Gemini.
+  groqMode = "down";
   geminiMode = "hang";
   const started = Date.now();
   const r = await handleAceChat({
@@ -207,7 +217,7 @@ if (scenario === "timeout") {
     env: process.env,
   });
   const elapsed = Date.now() - started;
-  check("Gemini treo: ACE chuyển Groq và trả 200", r.status === 200);
+  check("Groq sập + Gemini treo: ACE trả 503 sau trần attempt", r.status === 503);
   check(`Gemini treo: tổng thời gian < 4000ms (thực tế ${elapsed}ms)`, elapsed < 4000);
 }
 

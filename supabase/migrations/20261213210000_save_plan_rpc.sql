@@ -281,6 +281,9 @@ end;
 $fn$;
 
 revoke all on function public.aecpt_save_plan(jsonb) from public;
+-- Supabase mặc định cấp execute cho anon khi tạo hàm; thu hồi để chỉ
+-- authenticated gọi được (khớp trạng thái live sau khi áp 2026-12-13).
+revoke execute on function public.aecpt_save_plan(jsonb) from anon;
 grant execute on function public.aecpt_save_plan(jsonb) to authenticated;
 
 notify pgrst, 'reload schema';
